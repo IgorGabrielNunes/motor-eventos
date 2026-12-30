@@ -1,0 +1,91 @@
+// Estados sao text + CHECK (nao enum nativo): adicionar valor nao exige ALTER TYPE.
+// CHECKs, triggers e indices parciais vivem no SQL das migrations; o Prisma nao os representa.
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Client {
+  id                  String    @id @db.Uuid
+  name                String    @unique
+  secretHash          String    @map("secret_hash")
+  prevSecretHash      String?   @map("prev_secret_hash")
+  prevSecretExpiresAt DateTime? @map("prev_secret_expires_at") @db.Timestamptz(3)
+  scopes              String[]
+  /// Tipos de evento que pode publicar. Aceita `prefixo.*`.
+  eventTypes          String[]  @map("event_types")
+  /// Valores de `source` aceitos: igual ou subcaminho (`erp` cobre `erp/financeiro`).
+  sources             String[]
+  /// Definicoes de job que pode iniciar.
+  jobDefinitions      String[]  @map("job_definitions")
+  status              String    @default("ACTIVE")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("clients")
+}
+
+model EventType {
+  id            String         @id @db.Uuid
+  name          String
+  version       String
+  schema        Json
+  status        String         @default("ACTIVE")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  subscriptions Subscription[]
+
+  @@unique([name, version])
+  @@map("event_types")
+}
+
+model Destination {
+  id                  String         @id @db.Uuid
+  name                String         @unique
+  url                 String
+  secretEnc           String         @map("secret_enc")
+  prevSecretEnc       String?        @map("prev_secret_enc")
+  prevSecretExpiresAt DateTime?      @map("prev_secret_expires_at") @db.Timestamptz(3)
+  timeoutMs           Int            @default(15000) @map("timeout_ms")
+  concurrency         Int            @default(5)
+  status              String         @default("ACTIVE")
+  orderingMode        String         @default("BY_KEY") @map("ordering_mode")
+  onDead              String         @default("BLOCK") @map("on_dead")
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  subscriptions       Subscription[]
+
+  @@map("destinations")
+}
+
+model Subscription {
+  id            String      @id @db.Uuid
+  eventTypeId   String      @map("event_type_id") @db.Uuid
+  destinationId String      @map("destination_id") @db.Uuid
+  active        Boolean     @default(true)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  eventType     EventType   @relation(fields: [eventTypeId], references: [id], onDelete: Restrict)
+  destination   Destination @relation(fields: [destinationId], references: [id], onDelete: Restrict)
+
+  @@unique([eventTypeId, destinationId])
+  @@index([destinationId])
+  @@map("subscriptions")
+}
+
+model AuditLog {
+  id         String   @id @db.Uuid
+  actor      String
+  action     String
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  before     Json?
+  after      Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([createdAt])
+  @@map("audit_log")
+}

@@ -1,6 +1,6 @@
 import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { Connection } from 'rabbitmq-client';
-import type { Env } from '../../config/env.js';
+import { need, type Env } from '../../config/env.js';
 import type { Logger } from '../logger.js';
 import { ENV, LOGGER } from '../tokens.js';
 
@@ -18,7 +18,7 @@ export function createBroker(url: string, name: string, logger: Logger): Connect
     {
       provide: Connection,
       inject: [ENV, LOGGER],
-      useFactory: (env: Env, logger: Logger) => createBroker(env.RABBITMQ_URL!, logger.bindings()['service'] as string, logger),
+      useFactory: (env: Env, logger: Logger) => createBroker(need(env, 'RABBITMQ_URL'), logger.bindings()['service'] as string, logger),
     },
   ],
   exports: [Connection],

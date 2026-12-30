@@ -18,10 +18,43 @@ const envSchema = z.object({
   DATABASE_POOL_MAX: int(1, 200).default(10),
   REDIS_URL: z.string().regex(/^rediss?:\/\//),
   RABBITMQ_URL: z.string().regex(/^amqps?:\/\//).optional(),
+
+  /** Base64 do JWKS privado. A primeira chave assina; todas sao publicadas. */
+  JWT_PRIVATE_JWKS: z.string().min(1).optional(),
+  JWT_ISSUER: z.url().optional(),
+  JWT_AUDIENCE: z.string().min(1).default('motor-eventos'),
+  JWT_TTL_SECONDS: int(60, 3600).default(600),
+  /** IdPs externos aceitos alem do emissor local. JSON: [{issuer,audience,jwksUri,algorithms,clientClaim}]. */
+  AUTH_EXTERNAL_ISSUERS: z.string().optional(),
+  SECRET_PEPPER: z.string().min(32).optional(),
+  /** keyId:base64(32 bytes), separadas por virgula. A primeira cifra; todas decifram. */
+  ENCRYPTION_KEYS: z.string().min(1).optional(),
+  /** Validade do secret antigo apos rotacao. */
+  SECRET_ROTATION_OVERLAP_HOURS: int(0, 720).default(24),
+  /** Tempo maximo para o bloqueio de um cliente valer com token ainda valido. */
+  CLIENT_CACHE_TTL_MS: int(0, 30_000).default(10_000),
+  /** CIDRs dos proxies reversos confiaveis; sem isso o IP do limite de /oauth/token e o do proxy. */
+  TRUST_PROXY: csv.default([]),
+  RATE_LIMIT_PER_MINUTE: int(1, 10_000_000).default(6_000),
+  RATE_LIMIT_TOKEN_PER_MINUTE: int(1, 1_000_000).default(30),
+
+  EGRESS_ALLOWED_HOSTS: csv.default([]),
+  EGRESS_ALLOWED_CIDRS: csv.default([]),
+  /** Somente para testes locais; recusado em producao. */
+  EGRESS_ALLOW_LOOPBACK: bool.default(false),
 });
 
 export type Env = z.infer<typeof envSchema>;
-export type Entrypoint = 'api' | 'relay' | 'worker' | 'job-worker';
+type Key = keyof Env;
+const REQUIRED: Record<Entrypoint, Key[]> = {
+  api: ['JWT_PRIVATE_JWKS', 'JWT_ISSUER', 'SECRET_PEPPER', 'ENCRYPTION_KEYS'],
+  relay: ['RABBITMQ_URL'],
+  worker: ['RABBITMQ_URL', 'ENCRYPTION_KEYS'],
+  'job-worker': ['RABBITMQ_URL', 'ENCRYPTION_KEYS'],
+  cli: ['SECRET_PEPPER', 'ENCRYPTION_KEYS'],
+};
+
+export type Entrypoint = 'api' | 'relay' | 'worker' | 'job-worker' | 'cli';
 
 /** `NOME_FILE=/run/secrets/x` equivale a `NOME=<conteudo>`: permite Docker/K8s secrets sem expor o valor na env. */
 function resolveFileVars(source: NodeJS.ProcessEnv): Record<string, string> {
@@ -43,6 +76,7 @@ function productionProblems(env: Env): string[] {
   if (!['require', 'verify-ca', 'verify-full'].includes(sslmode ?? '')) problems.push('DATABASE_URL: exige sslmode=require ou superior');
   if (!env.REDIS_URL.startsWith('rediss://')) problems.push('REDIS_URL: exige rediss://');
   if (env.RABBITMQ_URL && !env.RABBITMQ_URL.startsWith('amqps://')) problems.push('RABBITMQ_URL: exige amqps://');
+  if (env.EGRESS_ALLOW_LOOPBACK) problems.push('EGRESS_ALLOW_LOOPBACK: proibido em producao');
   return problems;
 }
 
@@ -56,10 +90,15 @@ export function loadEnv(entrypoint: Entrypoint, source: NodeJS.ProcessEnv = proc
   }
   const env = parsed.data;
   const problems = env.NODE_ENV === 'production' ? productionProblems(env) : [];
-  if (entrypoint !== 'api' && !env.RABBITMQ_URL) problems.push(`RABBITMQ_URL: obrigatoria em ${entrypoint}`);
+  for (const key of REQUIRED[entrypoint]) if (env[key] === undefined) problems.push(`${key}: obrigatoria em ${entrypoint}`);
   if (env.RABBITMQ_URL && new URL(env.RABBITMQ_URL).username === 'guest') problems.push('RABBITMQ_URL: usuario guest nao e permitido');
   if (problems.length) throw new EnvError(`Configuracao invalida:\n${problems.map((p) => `- ${p}`).join('\n')}`);
   return env;
 }
 
-export { bool, csv, int };
+/** Le variavel que loadEnv ja garantiu para o processo atual. */
+export function need<K extends Key>(env: Env, key: K): NonNullable<Env[K]> {
+  const value = env[key];
+  if (value === undefined || value === null) throw new EnvError(`${key}: obrigatoria`);
+  return value;
+}

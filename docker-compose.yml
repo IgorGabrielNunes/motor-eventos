@@ -18,6 +18,11 @@ x-motor-env: &motor-env
   DATABASE_URL: postgresql://motor:${POSTGRES_PASSWORD:?rode node scripts/setup.mjs}@postgres:5432/motor
   REDIS_URL: redis://default:${REDIS_PASSWORD}@redis:6379
 
+x-crypto-env: &crypto-env
+  ENCRYPTION_KEYS: ${ENCRYPTION_KEYS}
+  EGRESS_ALLOWED_HOSTS: ${EGRESS_ALLOWED_HOSTS}
+  EGRESS_ALLOWED_CIDRS: ${EGRESS_ALLOWED_CIDRS}
+
 x-motor-health: &motor-health
   test: [CMD, node, -e, "fetch('http://127.0.0.1:9464/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
   interval: 10s
@@ -74,14 +79,29 @@ services:
       start_period: 20s
     networks: [interna]
 
+  # Roda uma vez por subida e termina; os processos so iniciam depois do sucesso dele.
+  migrate:
+    image: motor-eventos-migrate:dev
+    build: { context: ., target: migrate }
+    environment:
+      DATABASE_URL: postgresql://motor:${POSTGRES_PASSWORD}@postgres:5432/motor
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [interna]
+
   api:
     <<: *motor
     command: [node, dist/entrypoints/api.js]
-    environment: { <<: *motor-env }
+    environment:
+      <<: [*motor-env, *crypto-env]
+      JWT_PRIVATE_JWKS: ${JWT_PRIVATE_JWKS}
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      SECRET_PEPPER: ${SECRET_PEPPER}
     ports: ['${API_PORT:-3000}:3000']
     healthcheck: *motor-health
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
 
   relay:
     <<: *motor
@@ -91,29 +111,29 @@ services:
       RABBITMQ_URL: amqp://motor_relay:${RABBITMQ_RELAY_PASSWORD}@rabbitmq:5672/motor
     healthcheck: *motor-health
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
 
   worker:
     <<: *motor
     command: [node, dist/entrypoints/worker.js]
     environment:
-      <<: *motor-env
+      <<: [*motor-env, *crypto-env]
       RABBITMQ_URL: amqp://motor_worker:${RABBITMQ_WORKER_PASSWORD}@rabbitmq:5672/motor
     healthcheck: *motor-health
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
 
   job-worker:
     <<: *motor
     command: [node, dist/entrypoints/job-worker.js]
     environment:
-      <<: *motor-env
+      <<: [*motor-env, *crypto-env]
       RABBITMQ_URL: amqp://motor_job_worker:${RABBITMQ_JOB_WORKER_PASSWORD}@rabbitmq:5672/motor
     healthcheck: *motor-health
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
 
 networks:
