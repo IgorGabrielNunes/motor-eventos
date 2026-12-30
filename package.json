@@ -11,6 +11,7 @@
     "setup": "node scripts/setup.mjs",
     "generate": "prisma generate",
     "build": "rm -rf dist && prisma generate && tsc -p tsconfig.build.json",
+    "build:web": "npm --prefix web ci && npm --prefix web run build",
     "lint": "prisma generate && eslint .",
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:integration",
