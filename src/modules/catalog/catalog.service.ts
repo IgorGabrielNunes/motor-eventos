@@ -164,11 +164,11 @@ export class CatalogService {
   }
 
   /** O secret sai em claro somente aqui e em rotateClientSecret. */
-  async createClient(actor: string, raw: CreateClientInput, given?: string) {
+  async createClient(actor: string, raw: CreateClientInput, given?: { id: string; secret: string }) {
     const input = parseInput(createClientInput, raw);
-    const secret = given ?? this.deps.secrets.generate();
+    const secret = given?.secret ?? this.deps.secrets.generate();
     const client = await this.write('Ja existe cliente com este nome', async (tx) => {
-      const row = await tx.client.create({ data: { id: newId(), ...input, secretHash: this.deps.secrets.hash(secret) } });
+      const row = await tx.client.create({ data: { id: given?.id ?? newId(), ...input, secretHash: this.deps.secrets.hash(secret) } });
       await audit(tx, { actor, action: 'client.create', targetType: 'client', targetId: row.id, after: row });
       return row;
     });

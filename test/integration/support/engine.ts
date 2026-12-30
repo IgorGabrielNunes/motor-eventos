@@ -15,8 +15,8 @@ type Retry = NonNullable<Parameters<typeof createVhost>[0]>;
 export type TestEngine = Awaited<ReturnType<typeof startEngine>>;
 
 /** API + relay no processo do teste, com broker isolado. Workers sao iniciados sob demanda. */
-export async function startEngine(overrides: TestVars = {}, retry: Retry = {}) {
-  const broker = await createVhost(retry);
+export async function startEngine(overrides: TestVars = {}, retry: Retry = {}, rabbit?: Parameters<typeof createVhost>[1]) {
+  const broker = await createVhost(retry, rabbit);
   const api = await startApi({ RABBITMQ_URL: broker.relay, WORKER_SYNC_MS: '100', JOB_SYNC_MS: '100', JOB_CIRCUIT_FAILURE_THRESHOLD: '1000', WORKER_LEASE_MARGIN_MS: '500', CIRCUIT_FAILURE_THRESHOLD: '1000', ...overrides });
   const closers: (() => Promise<void>)[] = [];
 
