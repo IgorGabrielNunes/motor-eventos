@@ -10,9 +10,9 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "generate": "prisma generate",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && prisma generate && tsc -p tsconfig.build.json",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "vitest run --project unit",
     "test:integration": "npm run build && vitest run --project integration",
