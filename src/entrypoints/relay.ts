@@ -6,8 +6,9 @@ import type { Env } from '../config/env.js';
 import { Metrics } from '../modules/observability/metrics.js';
 import { OutboxStore } from '../modules/outbox/infra/outbox-store.js';
 import { Topology } from '../modules/outbox/infra/topology.js';
-import { destinationQueues, Relay } from '../modules/outbox/relay.js';
+import { Relay } from '../modules/outbox/relay.js';
 import { BrokerModule } from '../shared/broker/broker.module.js';
+import { deliveryQueue, jobQueue } from '../shared/broker/names.js';
 import { CoreModule } from '../shared/core.module.js';
 import { Database } from '../shared/db/database.js';
 import { DatabaseModule } from '../shared/db/database.module.js';
@@ -16,8 +17,14 @@ import { ENV, LOGGER } from '../shared/tokens.js';
 import { runEntrypoint, type Runtime } from './bootstrap.js';
 
 export function createRelay(env: Env, db: Database, connection: Connection, metrics: Metrics, logger: Logger, store = new OutboxStore(db)): Relay {
-  const listDestinations = async () => (await db.client.destination.findMany({ select: { id: true } })).map((d) => d.id);
-  return new Relay(connection, store, new Topology(connection), destinationQueues(listDestinations), metrics, logger, {
+  const expectedQueues = async () => {
+    const [destinations, definitions] = await Promise.all([
+      db.client.destination.findMany({ select: { id: true } }),
+      db.client.jobDefinition.findMany({ select: { name: true }, distinct: ['name'] }),
+    ]);
+    return [...destinations.map((d) => deliveryQueue(d.id)), ...definitions.map((d) => jobQueue(d.name))];
+  };
+  return new Relay(connection, store, new Topology(connection), expectedQueues, metrics, logger, {
     batchSize: env.OUTBOX_BATCH_SIZE,
     leaseMs: env.OUTBOX_LEASE_MS,
     pollMs: env.OUTBOX_POLL_MS,

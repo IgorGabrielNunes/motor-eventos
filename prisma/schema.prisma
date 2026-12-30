@@ -10,22 +10,24 @@ datasource db {
 }
 
 model Client {
-  id                  String    @id @db.Uuid
-  name                String    @unique
-  secretHash          String    @map("secret_hash")
-  prevSecretHash      String?   @map("prev_secret_hash")
-  prevSecretExpiresAt DateTime? @map("prev_secret_expires_at") @db.Timestamptz(3)
+  id                  String          @id @db.Uuid
+  name                String          @unique
+  secretHash          String          @map("secret_hash")
+  prevSecretHash      String?         @map("prev_secret_hash")
+  prevSecretExpiresAt DateTime?       @map("prev_secret_expires_at") @db.Timestamptz(3)
   scopes              String[]
   /// Tipos de evento que pode publicar. Aceita `prefixo.*`.
-  eventTypes          String[]  @map("event_types")
+  eventTypes          String[]        @map("event_types")
   /// Valores de `source` aceitos: igual ou subcaminho (`erp` cobre `erp/financeiro`).
   sources             String[]
   /// Definicoes de job que pode iniciar.
-  jobDefinitions      String[]  @map("job_definitions")
-  status              String    @default("ACTIVE")
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  jobDefinitions      String[]        @map("job_definitions")
+  status              String          @default("ACTIVE")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   messages            Message[]
+  jobs                Job[]
+  executes            JobDefinition[]
 
   @@map("clients")
 }
@@ -45,22 +47,24 @@ model EventType {
 }
 
 model Destination {
-  id                  String         @id @db.Uuid
-  name                String         @unique
+  id                  String          @id @db.Uuid
+  name                String          @unique
   url                 String
-  secretEnc           String         @map("secret_enc")
-  prevSecretEnc       String?        @map("prev_secret_enc")
-  prevSecretExpiresAt DateTime?      @map("prev_secret_expires_at") @db.Timestamptz(3)
-  timeoutMs           Int            @default(15000) @map("timeout_ms")
-  concurrency         Int            @default(5)
-  status              String         @default("ACTIVE")
-  orderingMode        String         @default("BY_KEY") @map("ordering_mode")
-  onDead              String         @default("BLOCK") @map("on_dead")
-  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  secretEnc           String          @map("secret_enc")
+  prevSecretEnc       String?         @map("prev_secret_enc")
+  prevSecretExpiresAt DateTime?       @map("prev_secret_expires_at") @db.Timestamptz(3)
+  timeoutMs           Int             @default(15000) @map("timeout_ms")
+  concurrency         Int             @default(5)
+  status              String          @default("ACTIVE")
+  orderingMode        String          @default("BY_KEY") @map("ordering_mode")
+  onDead              String          @default("BLOCK") @map("on_dead")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   subscriptions       Subscription[]
   streams             Stream[]
   deliveries          Delivery[]
+  jobDefinitions      JobDefinition[]
+  jobExecutor         JobExecutor?
 
   @@map("destinations")
 }
@@ -189,7 +193,9 @@ model DeliveryAttempt {
 
 model Outbox {
   id           String    @id @db.Uuid
+  /// Exatamente um entre deliveryId e jobChunkId (CHECK no banco).
   deliveryId   String?   @map("delivery_id") @db.Uuid
+  jobChunkId   String?   @map("job_chunk_id") @db.Uuid
   routingKey   String    @map("routing_key")
   traceparent  String?
   claimedUntil DateTime? @map("claimed_until") @db.Timestamptz(3)
@@ -198,7 +204,110 @@ model Outbox {
   lastError    String?   @map("last_error")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   delivery     Delivery? @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  jobChunk     JobChunk? @relation(fields: [jobChunkId], references: [id], onDelete: Cascade)
 
   @@index([deliveryId])
+  @@index([jobChunkId])
   @@map("outbox")
+}
+
+/// Versao publicada e imutavel, exceto status.
+model JobDefinition {
+  id                 String       @id @db.Uuid
+  name               String
+  version            Int
+  mode               String
+  /// Sistema executor (CHUNKED e ASYNC).
+  destinationId      String?      @map("destination_id") @db.Uuid
+  /// Handler interno (LOCAL).
+  handler            String?
+  /// Unico cliente que pode chamar os callbacks (ASYNC).
+  executorClientId   String?      @map("executor_client_id") @db.Uuid
+  paramsSchema       Json         @map("params_schema")
+  maxConcurrency     Int          @default(2) @map("max_concurrency")
+  chunkTimeoutMs     Int          @default(60000) @map("chunk_timeout_ms")
+  heartbeatTimeoutMs Int          @default(300000) @map("heartbeat_timeout_ms")
+  retryOnLost        Boolean      @default(false) @map("retry_on_lost")
+  windowStart        String?      @map("window_start")
+  windowEnd          String?      @map("window_end")
+  windowTimeZone     String       @default("America/Sao_Paulo") @map("window_time_zone")
+  concurrencyPolicy  String       @default("QUEUE") @map("concurrency_policy")
+  status             String       @default("ACTIVE")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  destination        Destination? @relation(fields: [destinationId], references: [id], onDelete: Restrict)
+  executorClient     Client?      @relation(fields: [executorClientId], references: [id], onDelete: Restrict)
+  jobs               Job[]
+
+  @@unique([name, version])
+  @@index([destinationId])
+  @@map("job_definitions")
+}
+
+/// Limite de lotes simultaneos por sistema executor, somando todos os jobs. Reduzido quando ele da sinal de sobrecarga.
+model JobExecutor {
+  destinationId  String      @id @map("destination_id") @db.Uuid
+  maxConcurrency Int         @default(2) @map("max_concurrency")
+  currentLimit   Int         @default(2) @map("current_limit")
+  successStreak  Int         @default(0) @map("success_streak")
+  destination    Destination @relation(fields: [destinationId], references: [id], onDelete: Restrict)
+
+  @@map("job_executors")
+}
+
+model Job {
+  id             String        @id @db.Uuid
+  definitionId   String        @map("definition_id") @db.Uuid
+  clientId       String        @map("client_id") @db.Uuid
+  idempotencyKey String        @map("idempotency_key")
+  paramsHash     String        @map("params_hash")
+  concurrencyKey String?       @map("concurrency_key")
+  /// Admitido e ainda nao terminado: ocupa a concurrencyKey (indice unico parcial).
+  holdsKey       Boolean       @default(false) @map("holds_key")
+  params         Json
+  status         String        @default("PENDING")
+  /// Fase para onde volta ao retomar, quando PAUSED.
+  resumeStatus   String?       @map("resume_status")
+  totalChunks    Int           @default(0) @map("total_chunks")
+  doneChunks     Int           @default(0) @map("done_chunks")
+  failedChunks   Int           @default(0) @map("failed_chunks")
+  runAfter       DateTime?     @map("run_after") @db.Timestamptz(3)
+  result         Json?
+  error          String?
+  traceparent    String?
+  /// Vezes que chegou a estado final; torna unico o evento de cada termino.
+  finishes       Int           @default(0)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt      DateTime?     @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?     @map("finished_at") @db.Timestamptz(3)
+  definition     JobDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  client         Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  chunks         JobChunk[]
+
+  @@unique([clientId, idempotencyKey])
+  @@index([definitionId, id])
+  @@index([concurrencyKey, id])
+  @@map("jobs")
+}
+
+/// Numeros 1..N sao lotes de trabalho. Controle: 0 = plan, -1 = finalize, -2 = discard.
+model JobChunk {
+  id           String    @id @db.Uuid
+  jobId        String    @map("job_id") @db.Uuid
+  number       Int
+  params       Json      @default("{}")
+  status       String    @default("PENDING")
+  attempts     Int       @default(0)
+  dispatchId   String?   @map("dispatch_id") @db.Uuid
+  attemptToken String?   @map("attempt_token") @db.Uuid
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(3)
+  heartbeatAt  DateTime? @map("heartbeat_at") @db.Timestamptz(3)
+  progress     Float?
+  error        String?
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
+  job          Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  outbox       Outbox[]
+
+  @@unique([jobId, number])
+  @@map("job_chunks")
 }
