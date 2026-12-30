@@ -1,6 +1,7 @@
 import { Global, Module, type DynamicModule } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import type { Runtime } from '../entrypoints/bootstrap.js';
+import { Metrics } from '../modules/observability/metrics.js';
 import { ENV, LOGGER, REGISTRY } from './tokens.js';
 
 @Global()
@@ -26,8 +27,9 @@ export class CoreModule {
         { provide: ENV, useValue: env },
         { provide: LOGGER, useValue: logger },
         { provide: REGISTRY, useValue: registry },
+        { provide: Metrics, useValue: new Metrics(registry) },
       ],
-      exports: [ENV, LOGGER, REGISTRY],
+      exports: [ENV, LOGGER, REGISTRY, Metrics],
     };
   }
 }
