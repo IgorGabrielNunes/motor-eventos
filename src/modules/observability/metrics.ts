@@ -1,8 +1,20 @@
-import { collectDefaultMetrics, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Registry } from 'prom-client';
 
 export function createRegistry(service: string): Registry {
   const registry = new Registry();
   registry.setDefaultLabels({ service });
   collectDefaultMetrics({ register: registry });
   return registry;
+}
+
+/** Metricas de negocio. Labels sempre de baixa cardinalidade: nunca messageId, deliveryId ou chave de ordem. */
+export class Metrics {
+  readonly eventsAccepted: Counter<'result'>;
+  readonly eventsRejected: Counter<'reason'>;
+
+  constructor(registry: Registry) {
+    const registers = [registry];
+    this.eventsAccepted = new Counter({ name: 'motor_events_accepted_total', help: 'Eventos aceitos', labelNames: ['result'], registers });
+    this.eventsRejected = new Counter({ name: 'motor_events_rejected_total', help: 'Eventos recusados', labelNames: ['reason'], registers });
+  }
 }

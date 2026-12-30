@@ -25,6 +25,7 @@ model Client {
   status              String    @default("ACTIVE")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  messages            Message[]
 
   @@map("clients")
 }
@@ -37,6 +38,7 @@ model EventType {
   status        String         @default("ACTIVE")
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   subscriptions Subscription[]
+  messages      Message[]
 
   @@unique([name, version])
   @@map("event_types")
@@ -88,4 +90,32 @@ model AuditLog {
   @@index([targetType, targetId, createdAt])
   @@index([createdAt])
   @@map("audit_log")
+}
+
+model Message {
+  id              String    @id @db.Uuid
+  clientId        String    @map("client_id") @db.Uuid
+  idempotencyKey  String    @map("idempotency_key")
+  payloadHash     String    @map("payload_hash")
+  eventTypeId     String    @map("event_type_id") @db.Uuid
+  type            String
+  dataVersion     String    @map("data_version")
+  source          String
+  subject         String?
+  partitionKey    String?   @map("partition_key")
+  /// Atributos CloudEvents como recebidos, sem `data`.
+  envelope        Json
+  /// Nulo depois da retencao.
+  data            Json?
+  status          String
+  deliveryCount   Int       @default(0) @map("delivery_count")
+  traceparent     String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  payloadPurgedAt DateTime? @map("payload_purged_at") @db.Timestamptz(3)
+  client          Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  eventType       EventType @relation(fields: [eventTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([clientId, idempotencyKey])
+  @@index([type, id])
+  @@map("messages")
 }
