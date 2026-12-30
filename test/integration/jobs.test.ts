@@ -101,10 +101,14 @@ describe('jobs em lotes', () => {
   });
 
   it('respeita o limite do job e do executor, somando os jobs', async () => {
-    const e = await executor({ chunks: 12 });
-    e.state.reply = (c) => (c.action === 'execute' ? { status: 200, delayMs: 60 } : undefined);
+    const e = await executor({ chunks: 30 });
     const largo = await jobs.define({ destinationId: e.destinationId, maxConcurrency: 10, executorMaxConcurrency: 3 });
     const estreito = await jobs.define({ destinationId: e.destinationId, maxConcurrency: 1 });
+    // Definicao nova: o consumidor so existe depois que o relay cria a fila. Um job vazio em cada uma garante que ja estao de pe.
+    e.state.reply = (c) => (c.action === 'plan' ? { status: 200, body: JSON.stringify({ chunks: [], nextCursor: null }) } : undefined);
+    for (const definition of [largo, estreito]) await jobs.until(await jobs.start(definition), 'COMPLETED');
+    e.calls.length = 0;
+    e.state.reply = (c) => (c.action === 'execute' ? { status: 200, delayMs: 60 } : undefined);
     const ids = [await jobs.start(largo), await jobs.start(estreito), await jobs.start(largo)];
     const seen: number[] = [];
     await eventually(async () => {
@@ -118,7 +122,7 @@ describe('jobs em lotes', () => {
     expect(Math.max(...seen)).toBeLessThanOrEqual(3);
     // Os slots sao divididos: o job estreito avancou enquanto os largos ainda tinham lotes a liberar.
     const firstFinalize = e.calls.findIndex((c) => c.action === 'finalize');
-    expect(e.calls.slice(0, firstFinalize).filter((c) => c.action === 'execute' && c.body.jobId === ids[1]).length).toBeGreaterThanOrEqual(6);
+    expect(e.calls.slice(0, firstFinalize).filter((c) => c.action === 'execute' && c.body.jobId === ids[1]).length).toBeGreaterThanOrEqual(15);
   });
 
   it('429 reduz o limite pela metade', async () => {
