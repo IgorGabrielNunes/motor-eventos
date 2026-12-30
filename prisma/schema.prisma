@@ -59,6 +59,8 @@ model Destination {
   createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   subscriptions       Subscription[]
+  streams             Stream[]
+  deliveries          Delivery[]
 
   @@map("destinations")
 }
@@ -93,29 +95,110 @@ model AuditLog {
 }
 
 model Message {
-  id              String    @id @db.Uuid
-  clientId        String    @map("client_id") @db.Uuid
-  idempotencyKey  String    @map("idempotency_key")
-  payloadHash     String    @map("payload_hash")
-  eventTypeId     String    @map("event_type_id") @db.Uuid
+  id              String     @id @db.Uuid
+  clientId        String     @map("client_id") @db.Uuid
+  idempotencyKey  String     @map("idempotency_key")
+  payloadHash     String     @map("payload_hash")
+  eventTypeId     String     @map("event_type_id") @db.Uuid
   type            String
-  dataVersion     String    @map("data_version")
+  dataVersion     String     @map("data_version")
   source          String
   subject         String?
-  partitionKey    String?   @map("partition_key")
+  partitionKey    String?    @map("partition_key")
   /// Atributos CloudEvents como recebidos, sem `data`.
   envelope        Json
   /// Nulo depois da retencao.
   data            Json?
   status          String
-  deliveryCount   Int       @default(0) @map("delivery_count")
+  deliveryCount   Int        @default(0) @map("delivery_count")
   traceparent     String?
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  payloadPurgedAt DateTime? @map("payload_purged_at") @db.Timestamptz(3)
-  client          Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  eventType       EventType @relation(fields: [eventTypeId], references: [id], onDelete: Restrict)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  payloadPurgedAt DateTime?  @map("payload_purged_at") @db.Timestamptz(3)
+  client          Client     @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  eventType       EventType  @relation(fields: [eventTypeId], references: [id], onDelete: Restrict)
+  deliveries      Delivery[]
 
   @@unique([clientId, idempotencyKey])
   @@index([type, id])
   @@map("messages")
+}
+
+/// Fila logica: destino + chave de ordem.
+model Stream {
+  id                 String      @id @db.Uuid
+  destinationId      String      @map("destination_id") @db.Uuid
+  orderingKey        String      @map("ordering_key")
+  lastSeq            BigInt      @default(0) @map("last_seq")
+  /// Entrega que ocupa o stream. Nulo = livre, e nesse caso nao existe WAITING. Sem FK: seria circular.
+  inFlightDeliveryId String?     @map("in_flight_delivery_id") @db.Uuid
+  blockedAt          DateTime?   @map("blocked_at") @db.Timestamptz(3)
+  /// Entregas que viraram DEAD e foram ultrapassadas (on_dead = SKIP) ou puladas por operador.
+  gapCount           Int         @default(0) @map("gap_count")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  destination        Destination @relation(fields: [destinationId], references: [id], onDelete: Restrict)
+  deliveries         Delivery[]
+
+  @@unique([destinationId, orderingKey])
+  @@map("streams")
+}
+
+model Delivery {
+  id            String            @id @db.Uuid
+  messageId     String            @map("message_id") @db.Uuid
+  destinationId String            @map("destination_id") @db.Uuid
+  /// Nulos em destino UNORDERED.
+  streamId      String?           @map("stream_id") @db.Uuid
+  seq           BigInt?
+  status        String
+  attempts      Int               @default(0)
+  /// Linha do outbox que originou o despacho atual. Mensagem do broker com outro id e de despacho antigo.
+  dispatchId    String?           @map("dispatch_id") @db.Uuid
+  attemptToken  String?           @map("attempt_token") @db.Uuid
+  leaseUntil    DateTime?         @map("lease_until") @db.Timestamptz(3)
+  lastError     String?           @map("last_error")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @default(now()) @map("updated_at") @db.Timestamptz(3)
+  completedAt   DateTime?         @map("completed_at") @db.Timestamptz(3)
+  message       Message           @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  destination   Destination       @relation(fields: [destinationId], references: [id], onDelete: Restrict)
+  stream        Stream?           @relation(fields: [streamId], references: [id], onDelete: Restrict)
+  history       DeliveryAttempt[]
+  outbox        Outbox[]
+
+  @@unique([messageId, destinationId])
+  @@unique([streamId, seq])
+  @@index([destinationId, status, id])
+  @@map("deliveries")
+}
+
+model DeliveryAttempt {
+  id              String   @id @db.Uuid
+  deliveryId      String   @map("delivery_id") @db.Uuid
+  number          Int
+  outcome         String
+  startedAt       DateTime @map("started_at") @db.Timestamptz(3)
+  durationMs      Int      @map("duration_ms")
+  httpStatus      Int?     @map("http_status")
+  error           String?
+  responseSnippet String?  @map("response_snippet")
+  delivery        Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId, id])
+  @@map("delivery_attempts")
+}
+
+model Outbox {
+  id           String    @id @db.Uuid
+  deliveryId   String?   @map("delivery_id") @db.Uuid
+  routingKey   String    @map("routing_key")
+  traceparent  String?
+  claimedUntil DateTime? @map("claimed_until") @db.Timestamptz(3)
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz(3)
+  attempts     Int       @default(0)
+  lastError    String?   @map("last_error")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  delivery     Delivery? @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryId])
+  @@map("outbox")
 }
