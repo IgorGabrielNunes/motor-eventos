@@ -45,6 +45,13 @@ const envSchema = z.object({
   OUTBOX_POLL_MS: int(5, 10_000).default(100),
   TOPOLOGY_SYNC_MS: int(50, 60_000).default(2_000),
 
+  WORKER_SYNC_MS: int(50, 30_000).default(1_000),
+  /** Folga do lease sobre o timeout HTTP do destino, para gravar o resultado. */
+  WORKER_LEASE_MARGIN_MS: int(100, 300_000).default(10_000),
+  CIRCUIT_FAILURE_THRESHOLD: int(1, 1_000).default(10),
+  CIRCUIT_COOLDOWN_MS: int(50, 3_600_000).default(30_000),
+  CIRCUIT_MAX_COOLDOWN_MS: int(50, 3_600_000).default(300_000),
+
   EGRESS_ALLOWED_HOSTS: csv.default([]),
   EGRESS_ALLOWED_CIDRS: csv.default([]),
   /** Somente para testes locais; recusado em producao. */

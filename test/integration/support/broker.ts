@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { inject } from 'vitest';
 import { buildDefinitions } from '../../../infra/rabbitmq/definitions.mjs';
+import { PASSWORDS } from './passwords.js';
 
 type Retry = { deliveryLimit?: number; retryMinMs?: number; retryMaxMs?: number };
-const PASSWORDS = { admin: 'senha-admin', relay: 'senha-relay', worker: 'senha-worker', jobWorker: 'senha-job-worker' };
 
 export async function management<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`${inject('rabbit').managementUrl}/api${path}`, {
@@ -20,7 +20,9 @@ export async function management<T = unknown>(method: string, path: string, body
 export async function createVhost(retry: { deliveries?: Retry; jobs?: Retry } = {}) {
   const vhost = `t_${randomBytes(6).toString('hex')}`;
   const fast = { retryMinMs: 200, retryMaxMs: 1_000 };
-  await management('POST', '/definitions', buildDefinitions({ vhost, passwords: PASSWORDS, deliveries: { ...fast, ...retry.deliveries }, jobs: { ...fast, ...retry.jobs } }));
+  // Usuarios sao globais no broker e ja existem (containers.ts); criar em paralelo falha com user_already_exists.
+  const { users: _, ...definitions } = buildDefinitions({ vhost, passwords: PASSWORDS, deliveries: { ...fast, ...retry.deliveries }, jobs: { ...fast, ...retry.jobs } });
+  await management('POST', '/definitions', definitions);
   const { host, port } = inject('rabbit');
   const url = (user: keyof typeof PASSWORDS, name: string) => `amqp://${name}:${PASSWORDS[user]}@${host}:${port}/${vhost}`;
   return { vhost, relay: url('relay', 'motor_relay'), worker: url('worker', 'motor_worker'), jobWorker: url('jobWorker', 'motor_job_worker'), admin: url('admin', 'motor_admin') };

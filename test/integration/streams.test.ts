@@ -121,6 +121,17 @@ describe('streams ordenados', () => {
     expect(await api.db.client.deliveryAttempt.count({ where: { deliveryId: delivery!.id } })).toBe(2);
   });
 
+  it('dead-letter de despacho antigo nao mata entrega ja redespachada nem com lease valido', async () => {
+    const { ids, event } = await route({});
+    await publish(event('A'));
+    const [delivery] = await deliveriesOf(ids[0]!);
+    expect(await store.markDead(delivery!.id, '00000000-0000-7000-8000-000000000000', 'x')).toBe('stale');
+    await store.claim(delivery!.id, delivery!.dispatchId!, 10_000);
+    expect(await store.markDead(delivery!.id, delivery!.dispatchId!, 'x')).toBe('busy');
+    await api.db.client.delivery.update({ where: { id: delivery!.id }, data: { leaseUntil: new Date(Date.now() - 1000) } });
+    expect(await store.markDead(delivery!.id, delivery!.dispatchId!, 'tentativas esgotadas')).toMatchObject({ status: 'DEAD', streamBlocked: true });
+  });
+
   it('orderingMode nao muda com pendencias', async () => {
     const { ids, event } = await route({});
     await publish(event('A'));

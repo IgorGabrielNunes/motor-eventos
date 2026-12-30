@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import pg from 'pg';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 import type { TestProject } from 'vitest/node';
+import { buildDefinitions } from '../../../infra/rabbitmq/definitions.mjs';
+import { PASSWORDS } from './passwords.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -40,7 +42,14 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   project.provide('postgresUrl', base);
   project.provide('redisUrl', `redis://${redis.getHost()}:${redis.getMappedPort(6379)}`);
-  project.provide('rabbit', { host: rabbit.getHost(), port: rabbit.getMappedPort(5672), managementUrl: `http://${rabbit.getHost()}:${rabbit.getMappedPort(15672)}` });
+  const managementUrl = `http://${rabbit.getHost()}:${rabbit.getMappedPort(15672)}`;
+  const users = await fetch(`${managementUrl}/api/definitions`, {
+    method: 'POST',
+    headers: { authorization: `Basic ${Buffer.from('admin:admin').toString('base64')}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ users: buildDefinitions({ passwords: PASSWORDS }).users }),
+  });
+  if (!users.ok) throw new Error(`usuarios do RabbitMQ: ${users.status} ${await users.text()}`);
+  project.provide('rabbit', { host: rabbit.getHost(), port: rabbit.getMappedPort(5672), managementUrl });
   return async () => {
     await Promise.all(containers.map((c) => c.stop()));
   };

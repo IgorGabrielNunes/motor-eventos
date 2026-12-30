@@ -94,10 +94,11 @@ export class DeliveryStore {
   }
 
   /** Mensagem que o broker desistiu de entregar. */
-  async markDead(deliveryId: string, dispatchId: string, reason: string): Promise<Transition | 'stale' | 'busy'> {
+  async markDead(deliveryId: string, dispatchId: string, reason: string): Promise<(Transition & { destination: string }) | 'stale' | 'busy'> {
     return this.db.tx(async (tx) => {
-      const [target] = await tx.$queryRaw<{ streamId: string | null; destinationId: string }[]>`
-        SELECT stream_id AS "streamId", destination_id AS "destinationId" FROM deliveries WHERE id = ${deliveryId}::uuid`;
+      const [target] = await tx.$queryRaw<{ streamId: string | null; destinationId: string; destination: string }[]>`
+        SELECT d.stream_id AS "streamId", d.destination_id AS "destinationId", t.name AS destination
+          FROM deliveries d JOIN destinations t ON t.id = d.destination_id WHERE d.id = ${deliveryId}::uuid`;
       if (!target) return 'stale';
       await this.lockStream(tx, target.streamId);
       const updated = await tx.$executeRaw`
@@ -106,7 +107,9 @@ export class DeliveryStore {
                last_error = concat_ws(' | ', ${reason}::text, last_error)
          WHERE id = ${deliveryId}::uuid AND dispatch_id = ${dispatchId}::uuid
            AND (status IN ('PENDING', 'QUEUED', 'RETRYING') OR (status = 'DELIVERING' AND lease_until < now()))`;
-      if (updated) return { status: 'DEAD', streamBlocked: await this.settleStream(tx, { id: deliveryId, streamId: target.streamId }, target.destinationId, 'DEAD') };
+      if (updated) {
+        return { status: 'DEAD', destination: target.destination, streamBlocked: await this.settleStream(tx, { id: deliveryId, streamId: target.streamId }, target.destinationId, 'DEAD') };
+      }
       const [current] = await tx.$queryRaw<{ busy: boolean }[]>`
         SELECT status = 'DELIVERING' AND dispatch_id = ${dispatchId}::uuid AS busy FROM deliveries WHERE id = ${deliveryId}::uuid`;
       return current?.busy ? 'busy' : 'stale';

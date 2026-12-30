@@ -4,4 +4,4 @@ export function buildDefinitions(options: {
   passwords: { admin: string; relay: string; worker: string; jobWorker: string };
   deliveries?: Retry;
   jobs?: Retry;
-}): object;
+}): { vhosts: object[]; users: object[]; permissions: object[]; policies: object[] };
