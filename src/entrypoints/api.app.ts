@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -17,10 +18,13 @@ import { Database } from '../shared/db/database.js';
 import { DatabaseModule } from '../shared/db/database.module.js';
 import { ProblemFilter } from '../shared/http/problem.filter.js';
 import { RedisModule } from '../shared/redis.module.js';
+import { servePanel } from '../shared/http/panel.js';
 import { READINESS } from '../shared/tokens.js';
 import type { Runtime } from './bootstrap.js';
 import { OpenApiController } from './openapi.controller.js';
 
+/** Gerado por `npm run build:web`. Sem ele, a API sobe normalmente e /painel responde 404. */
+const PANEL_DIR = fileURLToPath(new URL('../web', import.meta.url));
 /** Folga para espacos e nomes; o limite exato de 256 KB por evento e conferido no caso de uso. */
 const BODY_LIMIT = MAX_EVENT_BYTES + 16 * 1024;
 const BATCH_BODY_LIMIT = 8 * 1024 * 1024;
@@ -44,6 +48,7 @@ export async function createApi(runtime: Runtime): Promise<{ app: NestFastifyApp
   const adapter = new FastifyAdapter({ trustProxy: runtime.env.TRUST_PROXY.length ? runtime.env.TRUST_PROXY : false, bodyLimit: BODY_LIMIT });
   const fastify = adapter.getInstance();
   traceRequests(fastify);
+  servePanel(fastify, PANEL_DIR);
   // Precisa existir antes de o Nest registrar as rotas.
   fastify.addHook('onRoute', (route) => {
     if (route.url === '/v1/events/batch') route.bodyLimit = BATCH_BODY_LIMIT;

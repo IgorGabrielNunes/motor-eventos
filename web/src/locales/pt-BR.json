@@ -1,0 +1,25 @@
+{
+  "titulo": "Motor de Eventos",
+  "contador": { "entregas": "Entregas", "entregasValor": "{n} em andamento", "falhas": "Falhas", "falhasValor": "{n} morta | {n} mortas", "filas": "Filas", "filasValor": "{n} parada | {n} paradas", "tarefas": "Tarefas", "tarefasValor": "{n} em andamento" },
+  "login": { "titulo": "Entrar", "id": "Client ID", "secret": "Client secret", "entrar": "Entrar", "aviso": "A credencial fica só na memória desta aba. Ao recarregar a página, é preciso entrar de novo." },
+  "sair": "Sair",
+  "idioma": "Idioma",
+  "atualizado": "Atualizado às {hora}",
+  "maisItens": "Mostrar mais",
+  "limite": "Mostrando os {n} mais recentes",
+  "vazio": "Nada para mostrar.",
+  "carregando": "Carregando…",
+  "tarefas": { "titulo": "Tarefas", "andamento": "Em andamento", "falhas": "Com falha", "concluidas": "Concluídas", "vazioAndamento": "Nenhuma tarefa em andamento.", "nome": "Tarefa", "estado": "Estado", "progresso": "Progresso", "lotes": "Lotes", "comFalha": "{n} com falha", "inicio": "Início", "previsao": "Previsão", "fim": "Fim", "erro": "Erro" },
+  "eventos": { "titulo": "Eventos", "tipo": "Tipo", "chave": "Chave", "origem": "Origem", "entregas": "Entregas", "recebido": "Recebido", "todos": "Todos os eventos", "roteados": "Com destino", "semDestino": "Sem destino", "buscarTipo": "Tipo exato do evento", "buscarChave": "Chave exata", "detalhar": "Ver detalhes" },
+  "entregas": { "titulo": "Entregas", "problemas": "Com problema", "andamento": "Em andamento", "concluidas": "Concluídas", "destino": "Destino", "estado": "Estado", "tentativas": "Tentativas", "erro": "Último erro", "atualizado": "Atualizado", "vazioProblemas": "Nenhuma entrega com problema." },
+  "destinos": { "titulo": "Destinos", "esperando": "Esperando a vez", "andamento": "Em andamento", "mortas": "Mortas", "maisAntiga": "Pendente desde {quando}", "vazio": "Nenhum destino cadastrado." },
+  "filas": { "titulo": "Filas paradas", "explicacao": "Uma entrega morta segura as seguintes da mesma chave até ser reenviada ou pulada.", "esperando": "{n} esperando", "desde": "desde {quando}", "vazio": "Nenhuma fila parada." },
+  "detalhe": { "titulo": "Detalhe do evento", "fechar": "Fechar", "id": "ID do evento", "assunto": "Assunto", "sequencia": "Posição {n}", "tentativa": "Tentativa {n}", "duracao": "{n} ms", "semTentativa": "Ainda sem tentativa.", "inexistente": "Evento não encontrado." },
+  "estado": {
+    "ROUTED": "Com destino", "UNROUTED": "Sem destino", "WAITING": "Esperando a vez", "PENDING": "Pendente", "QUEUED": "Na fila", "DELIVERING": "Entregando", "DELIVERED": "Entregue", "RETRYING": "Nova tentativa", "DEAD": "Morta", "CANCELLED": "Cancelada", "SKIPPED": "Pulada",
+    "PLANNING": "Planejando", "RUNNING": "Executando", "FINALIZING": "Finalizando", "COMPLETED": "Concluída", "FAILED": "Com falha", "PAUSED": "Pausada", "CANCELLING": "Cancelando",
+    "SUCCESS": "Sucesso", "TEMPORARY": "Falha temporária", "PERMANENT": "Falha permanente", "ACTIVE": "Ativo"
+  },
+  "circuito": { "CLOSED": "Respondendo", "HALF_OPEN": "Em teste", "OPEN": "Fora do ar", "PAUSED": "Pausado" },
+  "falha": { "sem-conexao": "Sem conexão com a API. Os dados podem estar desatualizados.", "nao-autenticado": "Credencial recusada.", "acesso-negado": "Esta credencial não tem acesso a estes dados.", "limite": "Muitas tentativas. Aguarde um minuto.", "erro": "A consulta falhou. Nova tentativa em instantes.", "semAcesso": "Esta credencial não tem permissão de leitura. Use um cliente com admin, events:read ou jobs:read." }
+}

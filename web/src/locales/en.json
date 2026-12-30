@@ -1,0 +1,25 @@
+{
+  "titulo": "Event Engine",
+  "contador": { "entregas": "Deliveries", "entregasValor": "{n} in progress", "falhas": "Failures", "falhasValor": "{n} dead", "filas": "Queues", "filasValor": "{n} blocked", "tarefas": "Jobs", "tarefasValor": "{n} in progress" },
+  "login": { "titulo": "Sign in", "id": "Client ID", "secret": "Client secret", "entrar": "Sign in", "aviso": "The credential stays only in this tab's memory. Reloading the page requires signing in again." },
+  "sair": "Sign out",
+  "idioma": "Language",
+  "atualizado": "Updated at {hora}",
+  "maisItens": "Show more",
+  "limite": "Showing the latest {n}",
+  "vazio": "Nothing to show.",
+  "carregando": "Loading…",
+  "tarefas": { "titulo": "Jobs", "andamento": "In progress", "falhas": "Failed", "concluidas": "Finished", "vazioAndamento": "No jobs in progress.", "nome": "Job", "estado": "Status", "progresso": "Progress", "lotes": "Chunks", "comFalha": "{n} failed", "inicio": "Started", "previsao": "Estimate", "fim": "Finished", "erro": "Error" },
+  "eventos": { "titulo": "Events", "tipo": "Type", "chave": "Key", "origem": "Source", "entregas": "Deliveries", "recebido": "Received", "todos": "All events", "roteados": "Routed", "semDestino": "Unrouted", "buscarTipo": "Exact event type", "buscarChave": "Exact key", "detalhar": "View details" },
+  "entregas": { "titulo": "Deliveries", "problemas": "With problems", "andamento": "In progress", "concluidas": "Finished", "destino": "Destination", "estado": "Status", "tentativas": "Attempts", "erro": "Last error", "atualizado": "Updated", "vazioProblemas": "No deliveries with problems." },
+  "destinos": { "titulo": "Destinations", "esperando": "Waiting turn", "andamento": "In progress", "mortas": "Dead", "maisAntiga": "Pending since {quando}", "vazio": "No destinations registered." },
+  "filas": { "titulo": "Blocked queues", "explicacao": "A dead delivery holds the next ones with the same key until it is replayed or skipped.", "esperando": "{n} waiting", "desde": "since {quando}", "vazio": "No blocked queues." },
+  "detalhe": { "titulo": "Event details", "fechar": "Close", "id": "Event ID", "assunto": "Subject", "sequencia": "Position {n}", "tentativa": "Attempt {n}", "duracao": "{n} ms", "semTentativa": "No attempts yet.", "inexistente": "Event not found." },
+  "estado": {
+    "ROUTED": "Routed", "UNROUTED": "Unrouted", "WAITING": "Waiting turn", "PENDING": "Pending", "QUEUED": "Queued", "DELIVERING": "Delivering", "DELIVERED": "Delivered", "RETRYING": "Retrying", "DEAD": "Dead", "CANCELLED": "Cancelled", "SKIPPED": "Skipped",
+    "PLANNING": "Planning", "RUNNING": "Running", "FINALIZING": "Finalizing", "COMPLETED": "Completed", "FAILED": "Failed", "PAUSED": "Paused", "CANCELLING": "Cancelling",
+    "SUCCESS": "Success", "TEMPORARY": "Temporary failure", "PERMANENT": "Permanent failure", "ACTIVE": "Active"
+  },
+  "circuito": { "CLOSED": "Responding", "HALF_OPEN": "Testing", "OPEN": "Unavailable", "PAUSED": "Paused" },
+  "falha": { "sem-conexao": "No connection to the API. Data may be outdated.", "nao-autenticado": "Credential refused.", "acesso-negado": "This credential has no access to this data.", "limite": "Too many attempts. Wait a minute.", "erro": "The query failed. Trying again shortly.", "semAcesso": "This credential has no read permission. Use a client with admin, events:read or jobs:read." }
+}

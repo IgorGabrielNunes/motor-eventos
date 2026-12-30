@@ -11,6 +11,13 @@ COPY prisma ./prisma
 COPY src ./src
 RUN npm run build
 
+FROM base AS web
+WORKDIR /app/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build
+
 # Uso unico no deploy. Separado porque o CLI do Prisma nao deve existir na imagem que atende trafego.
 FROM build AS migrate
 USER node
@@ -31,6 +38,7 @@ RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /us
 COPY package.json ./
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY --from=web /app/dist/web ./dist/web
 USER node
 EXPOSE 3000 9464
 CMD ["node", "dist/entrypoints/api.js"]
