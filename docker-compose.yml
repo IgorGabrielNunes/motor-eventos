@@ -33,6 +33,17 @@ x-motor-health: &motor-health
   retries: 5
   start_period: 15s
 
+x-exemplo: &exemplo
+  image: node:26.15.1-trixie-slim
+  restart: unless-stopped
+  init: true
+  user: node
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  volumes: ['./examples:/examples:ro']
+  networks: [interna]
+
 services:
   postgres:
     image: postgres:18.7-alpine
@@ -101,6 +112,7 @@ services:
       JWT_ISSUER: ${JWT_ISSUER}
       JWT_AUDIENCE: ${JWT_AUDIENCE}
       SECRET_PEPPER: ${SECRET_PEPPER}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-6000}
     ports: ['${API_PORT:-3000}:3000']
     healthcheck: *motor-health
     depends_on:
@@ -141,6 +153,51 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
+
+  # --- Desenvolvimento: cadastros iniciais e sistemas de exemplo
+  seed:
+    image: motor-eventos:dev
+    command: [node, dist/cli/seed.js]
+    environment:
+      <<: [*motor-env, *crypto-env]
+      SECRET_PEPPER: ${SECRET_PEPPER}
+      SEED_CLIENT_SECRET: ${SEED_CLIENT_SECRET}
+      SEED_EXECUTOR_CLIENT_SECRET: ${SEED_EXECUTOR_CLIENT_SECRET}
+      SEED_DESTINATION_SECRET: ${SEED_DESTINATION_SECRET}
+      SEED_EXECUTOR_SECRET: ${SEED_EXECUTOR_SECRET}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      # A imagem e construida pela api.
+      api: { condition: service_started }
+    networks: [interna]
+
+  destino-exemplo:
+    <<: *exemplo
+    command: [node, /examples/destino-exemplo.mjs]
+    environment: { SECRET: '${SEED_DESTINATION_SECRET}' }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  executor-exemplo:
+    <<: *exemplo
+    command: [node, /examples/executor-exemplo.mjs]
+    environment:
+      SECRET: ${SEED_EXECUTOR_SECRET}
+      CLIENT_ID: 00000000-0000-7000-8000-0000000000a2
+      CLIENT_SECRET: ${SEED_EXECUTOR_CLIENT_SECRET}
+      LOTE_MS: ${LOTE_MS:-300}
+    # Usa o cliente que o seed cria. Tambem faz `up --wait` aceitar que o seed termine.
+    depends_on:
+      seed: { condition: service_completed_successfully }
+    ports: ['127.0.0.1:${EXECUTOR_PORT:-4100}:4100']
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4100/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   # --- docker compose --profile observability up -d
   prometheus:
