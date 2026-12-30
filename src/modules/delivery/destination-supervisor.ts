@@ -9,6 +9,7 @@ import { isUuid } from '../../shared/ids.js';
 import { withLogContext, type Logger } from '../../shared/logger.js';
 import { activeSecrets } from '../catalog/catalog.service.js';
 import { CIRCUIT_GAUGE, type Metrics } from '../observability/metrics.js';
+import { inSpan, SpanKind } from '../../shared/tracing.js';
 import type { DeliverMessage, NamedTarget } from './deliver-message.js';
 
 type Slot = { target: NamedTarget; consumer: AdjustableConsumer };
@@ -87,6 +88,8 @@ export class DestinationSupervisor {
       this.logger.error({ queue: message.routingKey }, 'mensagem sem referencia valida enviada para a DLQ');
       return Promise.resolve(ConsumerStatus.DROP);
     }
-    return withLogContext({ messageId: reference.messageId, deliveryId: reference.deliveryId }, () => this.deliver.execute(slot.target, reference, suspend));
+    const ids = { messageId: reference.messageId, deliveryId: reference.deliveryId };
+    const attributes = { 'messaging.system': 'rabbitmq', 'motor.destination': slot.target.name, 'motor.message.id': ids.messageId, 'motor.delivery.id': ids.deliveryId };
+    return withLogContext(ids, () => inSpan('entregar', { kind: SpanKind.CONSUMER, parent: reference.traceparent, attributes }, () => this.deliver.execute(slot.target, reference, suspend)));
   }
 }

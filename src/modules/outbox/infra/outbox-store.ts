@@ -42,11 +42,4 @@ export class OutboxStore {
         FROM unnest(${failures.map((f) => f.id)}::uuid[], ${failures.map((f) => f.error)}::text[]) AS f(id, error)
        WHERE o.id = f.id AND o.published_at IS NULL`;
   }
-
-  /** Idade em segundos do item mais antigo ainda nao publicado, e quantos aguardam. */
-  async backlog(): Promise<{ oldestSeconds: number; pending: number }> {
-    const [row] = await this.db.client.$queryRaw<{ oldest: number; pending: number }[]>`
-      SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::float8 AS oldest, count(*)::int AS pending FROM outbox WHERE published_at IS NULL`;
-    return { oldestSeconds: row!.oldest, pending: row!.pending };
-  }
 }

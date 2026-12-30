@@ -3,6 +3,7 @@ import type { Connection, Publisher } from 'rabbitmq-client';
 import { errorMessage, Loop, sleep, withTimeout } from '../../shared/async.js';
 import { exchangeFor } from '../../shared/broker/names.js';
 import type { Logger } from '../../shared/logger.js';
+import { currentTraceparent, inSpan, SpanKind } from '../../shared/tracing.js';
 import type { Metrics } from '../observability/metrics.js';
 import type { OutboxItem, OutboxStore } from './infra/outbox-store.js';
 import type { Topology } from './infra/topology.js';
@@ -86,7 +87,12 @@ export class Relay {
     return items.length === this.options.batchSize;
   }
 
-  private async publish(item: OutboxItem): Promise<void> {
+  private publish(item: OutboxItem): Promise<void> {
+    const attributes = { 'messaging.system': 'rabbitmq', 'messaging.destination.name': item.routingKey, 'messaging.message.id': item.id };
+    return inSpan('publicar', { kind: SpanKind.PRODUCER, parent: item.traceparent, attributes }, () => this.send(item, currentTraceparent()));
+  }
+
+  private async send(item: OutboxItem, traceparent: string | null): Promise<void> {
     await this.topology.ensureQueue(item.routingKey);
     const send = this.publisher.send(
       {
@@ -95,9 +101,9 @@ export class Relay {
         mandatory: true,
         durable: true,
         messageId: item.id,
-        ...(item.traceparent ? { headers: { traceparent: item.traceparent } } : {}),
+        ...(traceparent ? { headers: { traceparent } } : {}),
       },
-      { ...(item.chunkId ? { chunkId: item.chunkId, jobId: item.jobId } : { deliveryId: item.deliveryId, messageId: item.messageId }), traceparent: item.traceparent },
+      { ...(item.chunkId ? { chunkId: item.chunkId, jobId: item.jobId } : { deliveryId: item.deliveryId, messageId: item.messageId }), traceparent },
     );
     await withTimeout(send, this.options.publishTimeoutMs, 'broker nao confirmou a tempo');
     // O broker envia basic.return antes do confirm, mas o rabbitmq-client emite o evento via setImmediate,

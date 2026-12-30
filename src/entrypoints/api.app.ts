@@ -9,6 +9,8 @@ import { IngestionModule } from '../modules/ingestion/ingestion.module.js';
 import { JobsModule } from '../modules/jobs/jobs.module.js';
 import { MAX_EVENT_BYTES } from '../modules/ingestion/domain/event.js';
 import { HealthController } from '../modules/observability/health.controller.js';
+import { StateMetrics } from '../modules/observability/state-metrics.js';
+import { traceRequests } from '../shared/tracing.js';
 import type { ReadinessCheck } from '../modules/observability/ops-server.js';
 import { CoreModule } from '../shared/core.module.js';
 import { Database } from '../shared/db/database.js';
@@ -41,6 +43,7 @@ class ApiModule {
 export async function createApi(runtime: Runtime): Promise<{ app: NestFastifyApplication; checks: ReadinessCheck[] }> {
   const adapter = new FastifyAdapter({ trustProxy: runtime.env.TRUST_PROXY.length ? runtime.env.TRUST_PROXY : false, bodyLimit: BODY_LIMIT });
   const fastify = adapter.getInstance();
+  traceRequests(fastify);
   // Precisa existir antes de o Nest registrar as rotas.
   fastify.addHook('onRoute', (route) => {
     if (route.url === '/v1/events/batch') route.bodyLimit = BATCH_BODY_LIMIT;
@@ -49,5 +52,6 @@ export async function createApi(runtime: Runtime): Promise<{ app: NestFastifyApp
   const app = await NestFactory.create<NestFastifyApplication>(ApiModule.forRoot(runtime), adapter, { bufferLogs: true });
   app.useLogger(app.get(NestPinoLogger));
   app.useGlobalFilters(new ProblemFilter(runtime.logger));
+  new StateMetrics(runtime.registry, app.get(Database), runtime.logger);
   return { app, checks: app.get<ReadinessCheck[]>(READINESS) };
 }

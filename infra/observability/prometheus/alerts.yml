@@ -1,0 +1,51 @@
+# Metricas de estado vem do Postgres por todas as replicas da API: use max, nunca sum.
+groups:
+  - name: motor-eventos
+    rules:
+      - alert: ProcessoFora
+        # Replica parada some do DNS, e com ela a serie `up`: por isso absent, que perde o label e precisa dele de volta.
+        expr: >-
+          label_replace(absent(up{job="api"} == 1), "job", "api", "", "")
+          or label_replace(absent(up{job="relay"} == 1), "job", "relay", "", "")
+          or label_replace(absent(up{job="worker"} == 1), "job", "worker", "", "")
+          or label_replace(absent(up{job="job-worker"} == 1), "job", "job-worker", "", "")
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: 'Nenhuma replica de {{ $labels.job }} respondendo' }
+      - alert: OutboxAtrasado
+        expr: max(motor_outbox_oldest_seconds) > 60
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: 'Outbox parado ha {{ $value | humanizeDuration }}', description: 'Verifique o relay e o RabbitMQ. A API segue aceitando eventos, e nada se perde.' }
+      - alert: EntregasMortas
+        expr: max by (destination) (delta(motor_deliveries{status="DEAD"}[15m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: 'Novas entregas DEAD em {{ $labels.destination }}', description: 'Corrija a causa e use replayDeliveries (comece por dryRun).' }
+      - alert: DlqNaoConsumida
+        expr: max by (queue) (rabbitmq_detailed_queue_messages{queue=~"motor[.](jobs[.])?dlq"}) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: '{{ $value }} mensagens paradas em {{ $labels.queue }}', description: 'O worker consome a DLQ para gravar DEAD; fila cheia indica worker parado ou com erro.' }
+      - alert: StreamBloqueado
+        expr: max by (destination) (motor_streams_blocked) > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: '{{ $value }} filas paradas em {{ $labels.destination }}', description: 'Uma entrega DEAD segura as seguintes da mesma chave. Use replayDelivery ou skipDelivery.' }
+      - alert: CircuitoAberto
+        expr: max by (destination) (motor_circuit_state) == 2 or max by (destination) (motor_job_circuit_state) == 2
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: 'Circuito aberto para {{ $labels.destination }}', description: 'O destino esta fora do ar ou respondendo com erro. A entrega volta sozinha quando ele responder.' }
+      - alert: JobFalhou
+        expr: sum by (definition) (increase(motor_jobs_finished_total{status="FAILED"}[15m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: 'Job {{ $labels.definition }} falhou', description: 'Consulte o erro em job(id) e use retryFailedChunks depois da correcao.' }
+      - alert: JobSemHeartbeat
+        expr: sum by (definition) (increase(motor_job_heartbeat_lost_total[15m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: 'Execucao de {{ $labels.definition }} parou de dar sinal de vida', description: 'Confirme no ERP se o processo ainda roda antes de repetir.' }
+      - alert: MetricasDeEstadoFalhando
+        expr: max(motor_state_metrics_failed) == 1
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: 'A API nao consegue ler o estado no Postgres; os demais alertas podem estar cegos' }

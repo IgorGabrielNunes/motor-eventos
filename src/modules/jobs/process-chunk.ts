@@ -9,7 +9,7 @@ import { MAX_ATTEMPTS, type ChunkClaim, type ChunkWork, type JobStore } from './
 import type { JobSchedulerStore } from './infra/job-scheduler-store.js';
 import type { LocalRunner } from './local/local-runner.js';
 
-export type ChunkMessage = { chunkId: string; jobId: string; dispatchId: string; traceparent: string | null };
+export type ChunkMessage = { chunkId: string; jobId: string; dispatchId: string };
 
 const NACK_PAUSE_MS = 500;
 
@@ -47,7 +47,7 @@ export class ProcessChunk {
 
     let result: ExecutorResult;
     try {
-      result = await this.executor.call(work, message.traceparent);
+      result = await this.executor.call(work);
     } catch (err) {
       // Falha nossa (banco, decifragem), anterior ao envio: nao pesa contra o executor nem contra o lote.
       this.logger.error({ err }, 'chamada ao executor nao foi feita');

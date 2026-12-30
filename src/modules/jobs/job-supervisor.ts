@@ -8,11 +8,12 @@ import { isUuid } from '../../shared/ids.js';
 import { withLogContext, type Logger } from '../../shared/logger.js';
 import { deadReason } from '../delivery/dead-letter-consumer.js';
 import { CIRCUIT_GAUGE, type Metrics } from '../observability/metrics.js';
+import { inSpan, SpanKind } from '../../shared/tracing.js';
 import type { JobSchedulerStore } from './infra/job-scheduler-store.js';
 import type { JobStore } from './infra/job-store.js';
 import { circuitKey, type ChunkMessage, type ProcessChunk } from './process-chunk.js';
 
-export function parseChunkMessage(message: AsyncMessage): ChunkMessage | null {
+export function parseChunkMessage(message: AsyncMessage): (ChunkMessage & { traceparent: string | null }) | null {
   const body = message.body as { chunkId?: unknown; jobId?: unknown } | null;
   if (!body || !isUuid(body.chunkId) || !isUuid(body.jobId) || !isUuid(message.messageId)) return null;
   const traceparent: unknown = message.headers?.['traceparent'];
@@ -98,6 +99,9 @@ export class JobSupervisor {
     if (!consumer) {
       consumer = new AdjustableConsumer(this.connection, jobQueue(name), jobQueue(name), (message, suspend) => this.handle(message, suspend), this.logger);
       this.consumers.set(name, consumer);
+      // Serie que nasce ja em 1 nao conta como aumento no Prometheus: a primeira falha passaria sem alerta.
+      this.metrics.jobsFinished.inc({ definition: name, status: 'FAILED' }, 0);
+      this.metrics.jobsLost.inc({ definition: name }, 0);
     }
     return consumer;
   }
@@ -108,7 +112,8 @@ export class JobSupervisor {
       this.logger.error({ queue: message.routingKey }, 'mensagem de lote sem referencia valida enviada para a DLQ');
       return Promise.resolve(ConsumerStatus.DROP);
     }
-    return withLogContext({ jobId: reference.jobId }, () => this.process.execute(reference, suspend));
+    const attributes = { 'messaging.system': 'rabbitmq', 'messaging.destination.name': message.routingKey, 'motor.job.id': reference.jobId };
+    return withLogContext({ jobId: reference.jobId }, () => inSpan('processar lote', { kind: SpanKind.CONSUMER, parent: reference.traceparent, attributes }, () => this.process.execute(reference, suspend)));
   }
 
   private async handleDead(message: AsyncMessage): Promise<ConsumerStatus> {

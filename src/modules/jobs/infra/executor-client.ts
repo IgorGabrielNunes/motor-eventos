@@ -45,7 +45,7 @@ export class ExecutorClient {
     private readonly http: SecureHttpClient,
   ) {}
 
-  async call(work: ChunkWork, traceparent: string | null): Promise<ExecutorResult> {
+  async call(work: ChunkWork): Promise<ExecutorResult> {
     const started = performance.now();
     const elapsed = () => Math.round(performance.now() - started);
     const destination = await this.db.client.destination.findUniqueOrThrow({ where: { id: work.destinationId! } });
@@ -61,7 +61,6 @@ export class ExecutorClient {
           ...signWebhook(activeSecrets(this.box, destination), work.id, body),
           'x-motor-job-id': work.jobId,
           'x-motor-attempt': String(work.attempt),
-          ...(traceparent ? { traceparent } : {}),
         },
       });
       const outcome = outcomeOfStatus(response.status);

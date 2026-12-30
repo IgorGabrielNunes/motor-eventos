@@ -7,7 +7,7 @@ import type { AttemptResult } from './domain/delivery.js';
 import type { DeliveryAdapter, DeliveryTarget } from './domain/delivery-adapter.js';
 import type { ClaimedDelivery, ClaimResult, DeliveryStore, Transition } from './infra/delivery-store.js';
 
-export type BrokerMessage = { deliveryId: string; dispatchId: string; traceparent: string | null };
+export type BrokerMessage = { deliveryId: string; dispatchId: string };
 export type NamedTarget = DeliveryTarget & { name: string };
 
 /** Espera antes de devolver sem tentativa: NACK volta na hora e, sem pausa, viraria laco quente. */
@@ -45,7 +45,7 @@ export class DeliverMessage {
     }
 
     const { delivery } = claim;
-    const result = await this.attempt(target, delivery, message.traceparent);
+    const result = await this.attempt(target, delivery);
     this.metrics.deliveryAttempts.inc({ destination: target.name, outcome: result.outcome });
     this.metrics.deliveryDuration.observe({ destination: target.name }, result.durationMs / 1000);
     await this.updateCircuit(target, result, suspend);
@@ -78,7 +78,7 @@ export class DeliverMessage {
     }
   }
 
-  private attempt(target: NamedTarget, delivery: ClaimedDelivery, traceparent: string | null): Promise<AttemptResult> {
+  private attempt(target: NamedTarget, delivery: ClaimedDelivery): Promise<AttemptResult> {
     if (delivery.data === null) {
       return Promise.resolve({ outcome: 'PERMANENT', startedAt: new Date(), durationMs: 0, error: 'payload ja removido pela retencao' });
     }
@@ -89,7 +89,6 @@ export class DeliverMessage {
       sequence: delivery.seq,
       attempt: delivery.attempt,
       event: { ...delivery.envelope, data: delivery.data },
-      traceparent,
     });
   }
 

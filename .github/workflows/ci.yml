@@ -21,6 +21,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:unit
       - run: npm run build
+      - name: Regras de alerta
+        run: >
+          docker run --rm -v "$PWD/infra/observability/prometheus:/etc/prometheus:ro" --entrypoint sh prom/prometheus:v3.17.0
+          -c 'promtool check config /etc/prometheus/prometheus.yml && promtool test rules /etc/prometheus/alerts.test.yml'
       - name: Auditoria das dependencias de runtime
         run: npm audit --omit=dev --audit-level=high
 

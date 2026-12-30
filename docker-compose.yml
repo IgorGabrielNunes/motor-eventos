@@ -17,6 +17,9 @@ x-motor-env: &motor-env
   LOG_LEVEL: ${LOG_LEVEL:-info}
   DATABASE_URL: postgresql://motor:${POSTGRES_PASSWORD:?rode node scripts/setup.mjs}@postgres:5432/motor
   REDIS_URL: redis://default:${REDIS_PASSWORD}@redis:6379
+  # Vazio = nao exporta traces. O perfil observability recebe em http://jaeger:4318.
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  TRACE_SAMPLE_RATIO: ${TRACE_SAMPLE_RATIO:-1}
 
 x-crypto-env: &crypto-env
   ENCRYPTION_KEYS: ${ENCRYPTION_KEYS}
@@ -139,9 +142,44 @@ services:
       migrate: { condition: service_completed_successfully }
       rabbitmq: { condition: service_healthy }
 
+  # --- docker compose --profile observability up -d
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [observability]
+    restart: unless-stopped
+    volumes: ['./infra/observability/prometheus:/etc/prometheus:ro', 'promdata:/prometheus']
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-9090}:9090']
+    networks: [interna]
+
+  # Traces em memoria: servem para diagnostico local, nao para historico.
+  # A partir da 2.22 o Jaeger responde 404 em /api/services, que o datasource do Grafana 13.4 ainda consulta.
+  jaeger:
+    image: jaegertracing/jaeger:2.20.0
+    profiles: [observability]
+    restart: unless-stopped
+    ports: ['127.0.0.1:${JAEGER_PORT:-16686}:16686']
+    networks: [interna]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [observability]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ['127.0.0.1:${GRAFANA_PORT:-3001}:3000']
+    networks: [interna]
+
 networks:
   interna:
 
 volumes:
   pgdata:
   rabbitdata:
+  promdata:
+  grafanadata:

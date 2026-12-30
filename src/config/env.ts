@@ -64,6 +64,11 @@ const envSchema = z.object({
   /** Itens ja publicados do outbox: servem so para diagnostico. */
   RETENTION_OUTBOX_DAYS: int(1, 365).default(7),
 
+  /** Coletor OTLP/HTTP, sem `/v1/traces`. Vazio: nada e exportado. */
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.url().optional(),
+  /** Fracao dos traces iniciados aqui que e gravada; trace iniciado pelo cliente segue a decisao dele. */
+  TRACE_SAMPLE_RATIO: z.coerce.number().min(0).max(1).default(1),
+
   EGRESS_ALLOWED_HOSTS: csv.default([]),
   EGRESS_ALLOWED_CIDRS: csv.default([]),
   /** Somente para testes locais; recusado em producao. */

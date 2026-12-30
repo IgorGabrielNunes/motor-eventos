@@ -28,7 +28,6 @@ export class HttpDeliveryAdapter implements DeliveryAdapter {
           'x-motor-attempt': String(request.attempt),
           ...(request.orderingKey !== null ? { 'x-motor-ordering-key': headerValue(request.orderingKey) } : {}),
           ...(request.sequence !== null ? { 'x-motor-sequence': request.sequence } : {}),
-          ...(request.traceparent ? { traceparent: request.traceparent } : {}),
         },
       });
       const outcome = outcomeOfStatus(response.status);

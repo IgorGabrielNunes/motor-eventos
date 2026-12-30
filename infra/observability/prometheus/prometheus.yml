@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files: [alerts.yml]
+# Sem Alertmanager local: os alertas aparecem em /alerts e no Grafana. Em producao, configure `alerting`.
+
+scrape_configs:
+  # DNS do compose devolve um endereco por replica, entao `--scale worker=3` ja e coletado.
+  - job_name: api
+    dns_sd_configs: [{ names: [api], type: A, port: 9464, refresh_interval: 10s }]
+  - job_name: relay
+    dns_sd_configs: [{ names: [relay], type: A, port: 9464, refresh_interval: 10s }]
+  - job_name: worker
+    dns_sd_configs: [{ names: [worker], type: A, port: 9464, refresh_interval: 10s }]
+  - job_name: job-worker
+    dns_sd_configs: [{ names: [job-worker], type: A, port: 9464, refresh_interval: 10s }]
+  - job_name: rabbitmq
+    metrics_path: /metrics/detailed
+    params: { family: [queue_coarse_metrics], vhost: [motor] }
+    static_configs: [{ targets: ['rabbitmq:15692'] }]

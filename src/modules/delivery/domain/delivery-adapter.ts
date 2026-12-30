@@ -8,7 +8,6 @@ export type DeliveryRequest = {
   sequence: string | null;
   attempt: number;
   event: Record<string, unknown>;
-  traceparent: string | null;
 };
 
 /**
