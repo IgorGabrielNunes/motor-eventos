@@ -34,7 +34,7 @@ export type Transition = { status: DeliveryStatus; streamBlocked: boolean };
  * condicional ao estado anterior; zero linhas significa que outro ator chegou antes.
  */
 export class DeliveryStore {
-  constructor(private readonly db: Database) {}
+  constructor(protected readonly db: Database) {}
 
   async claim(deliveryId: string, dispatchId: string, leaseMarginMs: number): Promise<ClaimResult> {
     const token = newId();
