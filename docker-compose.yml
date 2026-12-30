@@ -128,8 +128,11 @@ services:
   job-worker:
     <<: *motor
     command: [node, dist/entrypoints/job-worker.js]
+    # Lotes duram de 10 a 30 s: da tempo de terminar os que estao em andamento.
+    stop_grace_period: 75s
     environment:
       <<: [*motor-env, *crypto-env]
+      SHUTDOWN_TIMEOUT_MS: 70000
       RABBITMQ_URL: amqp://motor_job_worker:${RABBITMQ_JOB_WORKER_PASSWORD}@rabbitmq:5672/motor
     healthcheck: *motor-health
     depends_on:

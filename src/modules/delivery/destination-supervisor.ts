@@ -1,5 +1,6 @@
-import { ConsumerStatus, type AsyncMessage, type Connection, type Consumer } from 'rabbitmq-client';
+import { ConsumerStatus, type AsyncMessage, type Connection } from 'rabbitmq-client';
 import { Loop } from '../../shared/async.js';
+import { AdjustableConsumer } from '../../shared/broker/adjustable-consumer.js';
 import { deliveryQueue } from '../../shared/broker/names.js';
 import type { CircuitBreaker, CircuitState } from '../../shared/circuit/circuit-breaker.js';
 import type { SecretBox } from '../../shared/crypto/secret-box.js';
@@ -7,10 +8,10 @@ import type { Database } from '../../shared/db/database.js';
 import { isUuid } from '../../shared/ids.js';
 import { withLogContext, type Logger } from '../../shared/logger.js';
 import { activeSecrets } from '../catalog/catalog.service.js';
-import type { Metrics } from '../observability/metrics.js';
+import { CIRCUIT_GAUGE, type Metrics } from '../observability/metrics.js';
 import type { DeliverMessage, NamedTarget } from './deliver-message.js';
 
-type Slot = { target: NamedTarget; consumer: Consumer | null; prefetch: number; resizing: Promise<void> | null };
+type Slot = { target: NamedTarget; consumer: AdjustableConsumer };
 
 /** Le a referencia que o relay publicou; null se a mensagem nao veio dele. */
 export function parseReference(message: AsyncMessage): { deliveryId: string; messageId: string; dispatchId: string; traceparent: string | null } | null {
@@ -27,7 +28,6 @@ export function parseReference(message: AsyncMessage): { deliveryId: string; mes
 export class DestinationSupervisor {
   private readonly slots = new Map<string, Slot>();
   private readonly loop: Loop;
-  private stopping = false;
 
   constructor(
     private readonly connection: Connection,
@@ -48,14 +48,8 @@ export class DestinationSupervisor {
 
   /** Para de consumir e espera as entregas em andamento. */
   async stop(): Promise<void> {
-    this.stopping = true;
     await this.loop.stop();
-    await Promise.all(
-      [...this.slots.values()].map(async (slot) => {
-        await slot.resizing;
-        await slot.consumer?.close();
-      }),
-    );
+    await Promise.all([...this.slots.values()].map((slot) => slot.consumer.close()));
   }
 
   private async sync(): Promise<void> {
@@ -63,20 +57,22 @@ export class DestinationSupervisor {
     await Promise.all(
       rows.map(async (row) => {
         const target: NamedTarget = { id: row.id, name: row.name, url: row.url, timeoutMs: row.timeoutMs, secrets: activeSecrets(this.box, row) };
-        const slot = this.slots.get(row.id) ?? { target, consumer: null, prefetch: 0, resizing: null };
+        const slot = this.slots.get(row.id) ?? this.createSlot(target);
         slot.target = target; // URL, timeout e secret novos valem ja para a proxima entrega
-        this.slots.set(row.id, slot);
         const state = await this.circuit.state(row.id);
-        this.metrics.circuitState.set({ destination: row.name }, { CLOSED: 0, HALF_OPEN: 1, OPEN: 2 }[state]);
-        const wanted = await this.wantedPrefetch(row, state);
-        this.adjust(slot, wanted);
+        this.metrics.circuitState.set({ destination: row.name }, CIRCUIT_GAUGE[state]);
+        slot.consumer.adjust(await this.wantedPrefetch(row, state));
       }),
     );
   }
 
-  private adjust(slot: Slot, prefetch: number): void {
-    if (slot.prefetch === prefetch || slot.resizing) return;
-    slot.resizing = this.resize(slot, prefetch).finally(() => (slot.resizing = null));
+  private createSlot(target: NamedTarget): Slot {
+    const slot: Slot = {
+      target,
+      consumer: new AdjustableConsumer(this.connection, deliveryQueue(target.id), target.name, (message, suspend) => this.handle(slot, message, suspend), this.logger),
+    };
+    this.slots.set(target.id, slot);
+    return slot;
   }
 
   private async wantedPrefetch(row: { id: string; status: string; orderingMode: string; concurrency: number }, state: CircuitState): Promise<number> {
@@ -85,38 +81,12 @@ export class DestinationSupervisor {
     return row.orderingMode === 'STRICT' ? 1 : row.concurrency;
   }
 
-  /** Fora do laco principal: fechar espera entregas em voo, e um destino lento nao pode atrasar os demais. */
-  private async resize(slot: Slot, prefetch: number): Promise<void> {
-    try {
-      const previous = slot.consumer;
-      slot.consumer = null;
-      slot.prefetch = prefetch;
-      await previous?.close();
-      if (prefetch > 0 && !this.stopping) slot.consumer = this.consume(slot, prefetch);
-      this.logger.info({ destination: slot.target.name, prefetch }, prefetch ? 'consumindo fila do destino' : 'consumo do destino suspenso');
-    } catch (err) {
-      slot.prefetch = -1; // forca nova avaliacao no proximo ciclo
-      this.logger.error({ err, destination: slot.target.name }, 'falha ao ajustar consumidor');
+  private handle(slot: Slot, message: AsyncMessage, suspend: () => void): Promise<ConsumerStatus> {
+    const reference = parseReference(message);
+    if (!reference) {
+      this.logger.error({ queue: message.routingKey }, 'mensagem sem referencia valida enviada para a DLQ');
+      return Promise.resolve(ConsumerStatus.DROP);
     }
-  }
-
-  private consume(slot: Slot, prefetch: number): Consumer {
-    const queue = deliveryQueue(slot.target.id);
-    // concurrency = prefetch: mensagem em buffer sem handler contaria tentativa ao fechar o canal.
-    const consumer = this.connection.createConsumer({ queue, queueOptions: { passive: true }, qos: { prefetchCount: prefetch }, concurrency: prefetch }, async (message) => {
-      const reference = parseReference(message);
-      if (!reference) {
-        this.logger.error({ queue }, 'mensagem sem referencia valida enviada para a DLQ');
-        return ConsumerStatus.DROP;
-      }
-      if (this.stopping || slot.consumer !== consumer) return ConsumerStatus.NACK;
-      return withLogContext({ messageId: reference.messageId, deliveryId: reference.deliveryId }, () => this.deliver.execute(slot.target, reference, () => this.adjust(slot, 0)));
-    });
-    consumer.on('error', (err: { code?: string }) => {
-      // Destino recem-criado: o relay ainda nao declarou a fila. O cliente tenta de novo sozinho.
-      if (err.code === 'NOT_FOUND') this.logger.debug({ queue }, 'fila ainda nao existe');
-      else this.logger.warn({ err, queue }, 'consumidor com erro; o cliente reconecta');
-    });
-    return consumer;
+    return withLogContext({ messageId: reference.messageId, deliveryId: reference.deliveryId }, () => this.deliver.execute(slot.target, reference, suspend));
   }
 }

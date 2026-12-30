@@ -1,7 +1,7 @@
 import { setImmediate as nextTick } from 'node:timers/promises';
 import type { Connection, Publisher } from 'rabbitmq-client';
 import { errorMessage, Loop, sleep, withTimeout } from '../../shared/async.js';
-import { deliveryQueue, exchangeFor } from '../../shared/broker/names.js';
+import { exchangeFor } from '../../shared/broker/names.js';
 import type { Logger } from '../../shared/logger.js';
 import type { Metrics } from '../observability/metrics.js';
 import type { OutboxItem, OutboxStore } from './infra/outbox-store.js';
@@ -97,7 +97,7 @@ export class Relay {
         messageId: item.id,
         ...(item.traceparent ? { headers: { traceparent: item.traceparent } } : {}),
       },
-      { deliveryId: item.deliveryId, messageId: item.messageId, traceparent: item.traceparent },
+      { ...(item.chunkId ? { chunkId: item.chunkId, jobId: item.jobId } : { deliveryId: item.deliveryId, messageId: item.messageId }), traceparent: item.traceparent },
     );
     await withTimeout(send, this.options.publishTimeoutMs, 'broker nao confirmou a tempo');
     // O broker envia basic.return antes do confirm, mas o rabbitmq-client emite o evento via setImmediate,
@@ -110,5 +110,3 @@ export class Relay {
     }
   }
 }
-
-export const destinationQueues = (listIds: () => Promise<string[]>) => async (): Promise<string[]> => (await listIds()).map(deliveryQueue);

@@ -1,5 +1,6 @@
 import type { Redis } from 'ioredis';
 import { createRelay } from '../../../src/entrypoints/relay.js';
+import { createJobWorker } from '../../../src/entrypoints/job-worker.js';
 import { createDeliveryWorker } from '../../../src/entrypoints/worker.js';
 import { Metrics } from '../../../src/modules/observability/metrics.js';
 import type { CreateDestinationInput } from '../../../src/modules/catalog/catalog.service.js';
@@ -16,7 +17,7 @@ export type TestEngine = Awaited<ReturnType<typeof startEngine>>;
 /** API + relay no processo do teste, com broker isolado. Workers sao iniciados sob demanda. */
 export async function startEngine(overrides: TestVars = {}, retry: Retry = {}) {
   const broker = await createVhost(retry);
-  const api = await startApi({ RABBITMQ_URL: broker.relay, WORKER_SYNC_MS: '100', WORKER_LEASE_MARGIN_MS: '500', CIRCUIT_FAILURE_THRESHOLD: '1000', ...overrides });
+  const api = await startApi({ RABBITMQ_URL: broker.relay, WORKER_SYNC_MS: '100', JOB_SYNC_MS: '100', JOB_CIRCUIT_FAILURE_THRESHOLD: '1000', WORKER_LEASE_MARGIN_MS: '500', CIRCUIT_FAILURE_THRESHOLD: '1000', ...overrides });
   const closers: (() => Promise<void>)[] = [];
 
   const connect = async (url: string) => {
@@ -42,6 +43,25 @@ export async function startEngine(overrides: TestVars = {}, retry: Retry = {}) {
     const redis: Redis = createRedis(env.REDIS_URL, logger);
     const metrics = new Metrics(registry);
     const worker = createDeliveryWorker(env, api.db, redis, connection, metrics, logger);
+    worker.start();
+    let stopped = false;
+    const stop = async () => {
+      if (stopped) return;
+      stopped = true;
+      await worker.stop();
+      await connection.close();
+      redis.disconnect();
+    };
+    closers.push(stop);
+    return { stop, metrics };
+  };
+
+  const startJobWorker = async (extra: TestVars = {}) => {
+    const { env, logger, registry } = runtimeFor('job-worker', { ...api.vars, RABBITMQ_URL: broker.jobWorker, ...extra });
+    const connection = await connect(broker.jobWorker);
+    const redis: Redis = createRedis(env.REDIS_URL, logger);
+    const metrics = new Metrics(registry);
+    const worker = createJobWorker(env, api.db, redis, connection, metrics, logger);
     worker.start();
     let stopped = false;
     const stop = async () => {
@@ -83,6 +103,7 @@ export async function startEngine(overrides: TestVars = {}, retry: Retry = {}) {
     db: api.db,
     startRelay,
     startWorker,
+    startJobWorker,
     publish,
     route,
     deliveries,

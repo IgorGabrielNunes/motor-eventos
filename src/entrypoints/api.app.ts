@@ -5,6 +5,7 @@ import { Logger as NestPinoLogger } from 'nestjs-pino';
 import { AuthModule } from '../modules/auth/auth.module.js';
 import { CatalogModule } from '../modules/catalog/catalog.module.js';
 import { IngestionModule } from '../modules/ingestion/ingestion.module.js';
+import { JobsModule } from '../modules/jobs/jobs.module.js';
 import { MAX_EVENT_BYTES } from '../modules/ingestion/domain/event.js';
 import { HealthController } from '../modules/observability/health.controller.js';
 import type { ReadinessCheck } from '../modules/observability/ops-server.js';
@@ -26,7 +27,7 @@ class ApiModule {
   static forRoot(runtime: Runtime): DynamicModule {
     return {
       module: ApiModule,
-      imports: [CoreModule.forRoot(runtime), DatabaseModule, RedisModule, CatalogModule, AuthModule, IngestionModule],
+      imports: [CoreModule.forRoot(runtime), DatabaseModule, RedisModule, CatalogModule, AuthModule, IngestionModule, JobsModule],
       controllers: [HealthController, OpenApiController],
       providers: [
         // So o Postgres: com RabbitMQ ou Redis fora, a API deve continuar aceitando eventos.

@@ -1,6 +1,6 @@
 import type { Database } from '../../../shared/db/database.js';
 
-export type OutboxItem = { id: string; routingKey: string; traceparent: string | null; deliveryId: string | null; messageId: string | null };
+export type OutboxItem = { id: string; routingKey: string; traceparent: string | null; deliveryId: string | null; messageId: string | null; chunkId: string | null; jobId: string | null };
 
 export class OutboxStore {
   constructor(private readonly db: Database) {}
@@ -17,10 +17,11 @@ export class OutboxStore {
            SELECT id FROM outbox
             WHERE published_at IS NULL AND (claimed_until IS NULL OR claimed_until < now())
             ORDER BY id LIMIT ${limit}::int FOR UPDATE SKIP LOCKED)
-        RETURNING id, routing_key, traceparent, delivery_id
+        RETURNING id, routing_key, traceparent, delivery_id, job_chunk_id
       )
-      SELECT c.id, c.routing_key AS "routingKey", c.traceparent, c.delivery_id AS "deliveryId", d.message_id AS "messageId"
-        FROM c LEFT JOIN deliveries d ON d.id = c.delivery_id
+      SELECT c.id, c.routing_key AS "routingKey", c.traceparent, c.delivery_id AS "deliveryId", d.message_id AS "messageId",
+             c.job_chunk_id AS "chunkId", k.job_id AS "jobId"
+        FROM c LEFT JOIN deliveries d ON d.id = c.delivery_id LEFT JOIN job_chunks k ON k.id = c.job_chunk_id
        ORDER BY c.id`;
     return items;
   }

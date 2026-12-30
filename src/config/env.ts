@@ -52,6 +52,18 @@ const envSchema = z.object({
   CIRCUIT_COOLDOWN_MS: int(50, 3_600_000).default(30_000),
   CIRCUIT_MAX_COOLDOWN_MS: int(50, 3_600_000).default(300_000),
 
+  /** Ciclo que admite jobs, libera lotes e procura execucoes perdidas. */
+  JOB_SYNC_MS: int(50, 30_000).default(500),
+  /** Menor que o de entregas: um job tem poucos lotes em voo, e cada falha repete trabalho pesado no ERP. */
+  JOB_CIRCUIT_FAILURE_THRESHOLD: int(1, 1_000).default(3),
+  /** Handlers LOCAL simultaneos, somando todas as replicas. */
+  JOB_LOCAL_CONCURRENCY: int(1, 64).default(2),
+  JOB_LOCAL_LEASE_MS: int(500, 600_000).default(30_000),
+  /** Payload de mensagem concluida e removido depois disso; metadados ficam. */
+  RETENTION_PAYLOAD_DAYS: int(1, 3_650).default(30),
+  /** Itens ja publicados do outbox: servem so para diagnostico. */
+  RETENTION_OUTBOX_DAYS: int(1, 365).default(7),
+
   EGRESS_ALLOWED_HOSTS: csv.default([]),
   EGRESS_ALLOWED_CIDRS: csv.default([]),
   /** Somente para testes locais; recusado em producao. */
