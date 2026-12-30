@@ -1,3 +1,5 @@
+import type { AttemptOutcome } from '../../../shared/egress/outcome.js';
+
 export const DELIVERY_STATUSES = ['WAITING', 'PENDING', 'QUEUED', 'DELIVERING', 'DELIVERED', 'RETRYING', 'DEAD', 'CANCELLED', 'SKIPPED'] as const;
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 export type OrderingMode = 'BY_KEY' | 'STRICT' | 'UNORDERED';
@@ -15,7 +17,7 @@ export function streamKeyFor(mode: OrderingMode, orderingKey: string | null): st
   return orderingKey ?? undefined;
 }
 
-export type AttemptOutcome = 'SUCCESS' | 'TEMPORARY' | 'PERMANENT';
+export type { AttemptOutcome };
 export type AttemptResult = { outcome: AttemptOutcome; startedAt: Date; durationMs: number; httpStatus?: number; error?: string; responseSnippet?: string };
 
 export const statusAfter = (outcome: AttemptOutcome): DeliveryStatus => (outcome === 'SUCCESS' ? 'DELIVERED' : outcome === 'TEMPORARY' ? 'RETRYING' : 'DEAD');
