@@ -5,7 +5,7 @@ import { LOGGER } from '../../shared/tokens.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { SchemaValidator } from '../catalog/schema-validator.js';
 import { Metrics } from '../observability/metrics.js';
-import { currentTraceparent } from '../observability/tracing.js';
+import { currentTraceparent } from '../../shared/tracing.js';
 import { EventsController } from './http/events.controller.js';
 import { MessageStore } from './infra/message-store.js';
 import { PublishEvent } from './publish-event.js';

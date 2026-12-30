@@ -5,6 +5,7 @@ import { EnvError, loadEnv, type Entrypoint, type Env } from '../config/env.js';
 import { errorMessage } from '../shared/async.js';
 import { createLogger, type Logger } from '../shared/logger.js';
 import { createRegistry } from '../modules/observability/metrics.js';
+import { startTracing } from '../shared/tracing.js';
 import { OpsServer, type ReadinessCheck } from '../modules/observability/ops-server.js';
 
 export type Runtime = { env: Env; logger: Logger; registry: Registry };
@@ -21,6 +22,7 @@ export async function runEntrypoint(name: Entrypoint, start: (runtime: Runtime) 
   }
   const logger = createLogger(name, env.LOG_LEVEL);
   const registry = createRegistry(name);
+  const tracing = startTracing({ service: name, endpoint: env.OTEL_EXPORTER_OTLP_ENDPOINT, ratio: env.TRACE_SAMPLE_RATIO });
 
   let started: Started;
   let ops: OpsServer;
@@ -46,6 +48,8 @@ export async function runEntrypoint(name: Entrypoint, start: (runtime: Runtime) 
     started.app
       .close()
       .then(() => ops.close())
+      // Coletor fora do ar nao pode transformar um encerramento limpo em erro.
+      .then(() => tracing.shutdown().catch((err: unknown) => logger.warn({ err }, 'ultimos traces nao enviados')))
       .then(() => {
         clearTimeout(deadline);
         logger.info('encerrado');

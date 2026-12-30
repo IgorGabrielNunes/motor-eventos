@@ -1,6 +1,7 @@
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { isIP } from 'node:net';
 import { Agent, buildConnector } from 'undici';
+import { currentTraceparent, inSpan, markFailed, SpanKind } from '../tracing.js';
 import type { EgressPolicy } from './policy.js';
 
 export class EgressBlockedError extends Error {
@@ -49,11 +50,22 @@ export class SecureHttpClient {
     const problem = this.policy.urlProblem(request.url);
     if (problem) throw new EgressBlockedError(problem);
     const url = new URL(request.url);
+    // Sem query string: pode carregar credencial.
+    return inSpan('POST', { kind: SpanKind.CLIENT, attributes: { 'http.request.method': 'POST', 'server.address': url.hostname, 'url.path': url.pathname } }, async (span) => {
+      const response = await this.send(url, request);
+      span.setAttribute('http.response.status_code', response.status);
+      if (response.status >= 300) markFailed(span, undefined);
+      return response;
+    });
+  }
+
+  private async send(url: URL, request: HttpRequest): Promise<HttpResponse> {
+    const traceparent = currentTraceparent();
     const response = await this.agent.request({
       origin: url.origin,
       path: url.pathname + url.search,
       method: 'POST',
-      headers: { 'user-agent': 'motor-eventos', ...request.headers },
+      headers: { 'user-agent': 'motor-eventos', ...request.headers, ...(traceparent ? { traceparent } : {}) },
       body: request.body,
       // Prazo total: um destino que goteja bytes nao pode segurar o worker alem do timeout.
       signal: AbortSignal.timeout(request.timeoutMs),

@@ -6,7 +6,7 @@ import { AuthModule } from '../auth/auth.module.js';
 import { SchemaValidator } from '../catalog/schema-validator.js';
 import { MessageStore } from '../ingestion/infra/message-store.js';
 import { Metrics } from '../observability/metrics.js';
-import { currentTraceparent } from '../observability/tracing.js';
+import { currentTraceparent } from '../../shared/tracing.js';
 import { JobsController } from './http/jobs.controller.js';
 import { JobStore, type FinishedJob } from './infra/job-store.js';
 import { JobService } from './job.service.js';

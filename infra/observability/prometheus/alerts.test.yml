@@ -1,0 +1,52 @@
+rule_files: [alerts.yml]
+evaluation_interval: 10s
+tests:
+  - name: tudo normal nao alerta
+    interval: 10s
+    input_series: &saudavel
+      - { series: 'up{job="api",instance="a"}', values: '1x120' }
+      - { series: 'up{job="relay",instance="a"}', values: '1x120' }
+      - { series: 'up{job="worker",instance="a"}', values: '1x120' }
+      - { series: 'up{job="job-worker",instance="a"}', values: '1x120' }
+      - { series: 'motor_outbox_oldest_seconds{instance="a"}', values: '3x120' }
+      # Mortas antigas nao alertam: so as novas.
+      - { series: 'motor_deliveries{destination="erp",status="DEAD"}', values: '7x120' }
+      - { series: 'motor_streams_blocked{destination="erp"}', values: '0x120' }
+      - { series: 'motor_circuit_state{destination="erp"}', values: '0x120' }
+      - { series: 'motor_jobs_finished_total{definition="preco",status="FAILED"}', values: '0x120' }
+      - { series: 'motor_job_heartbeat_lost_total{definition="preco"}', values: '0x120' }
+      - { series: 'motor_state_metrics_failed', values: '0x120' }
+      - { series: 'rabbitmq_detailed_queue_messages{queue="motor.dlq"}', values: '0x120' }
+    promql_expr_test:
+      - { expr: 'count(ALERTS) or vector(0)', eval_time: 15m, exp_samples: [{ labels: '{}', value: 0 }] }
+
+  - name: cada falha dispara o seu alerta
+    interval: 10s
+    input_series:
+      - { series: 'up{job="api",instance="a"}', values: '1x120' }
+      - { series: 'up{job="worker",instance="a"}', values: '1x120' }
+      - { series: 'up{job="job-worker",instance="a"}', values: '1x120' }
+      - { series: 'up{job="relay",instance="a"}', values: '1x30 _x90' }
+      - { series: 'motor_outbox_oldest_seconds{instance="a"}', values: '0+10x120' }
+      - { series: 'motor_deliveries{destination="erp",status="DEAD"}', values: '0x60 1x60' }
+      - { series: 'motor_streams_blocked{destination="erp"}', values: '0x60 1x60' }
+      - { series: 'motor_circuit_state{destination="erp"}', values: '0x60 2x60' }
+      - { series: 'motor_job_circuit_state{destination="calc"}', values: '0x60 2x60' }
+      - { series: 'motor_jobs_finished_total{definition="preco",status="FAILED"}', values: '0x60 1x60' }
+      - { series: 'motor_job_heartbeat_lost_total{definition="custo"}', values: '0x60 1x60' }
+      - { series: 'motor_state_metrics_failed', values: '0x60 1x60' }
+      - { series: 'rabbitmq_detailed_queue_messages{queue="motor.jobs.dlq"}', values: '4x120' }
+    promql_expr_test:
+      - expr: 'count by (alertname, job, destination, definition, queue) (ALERTS{alertstate="firing"})'
+        eval_time: 15m
+        exp_samples:
+          - { labels: '{alertname="ProcessoFora", job="relay"}', value: 1 }
+          - { labels: '{alertname="OutboxAtrasado"}', value: 1 }
+          - { labels: '{alertname="EntregasMortas", destination="erp"}', value: 1 }
+          - { labels: '{alertname="DlqNaoConsumida", queue="motor.jobs.dlq"}', value: 1 }
+          - { labels: '{alertname="StreamBloqueado", destination="erp"}', value: 1 }
+          - { labels: '{alertname="CircuitoAberto", destination="erp"}', value: 1 }
+          - { labels: '{alertname="CircuitoAberto", destination="calc"}', value: 1 }
+          - { labels: '{alertname="JobFalhou", definition="preco"}', value: 1 }
+          - { labels: '{alertname="JobSemHeartbeat", definition="custo"}', value: 1 }
+          - { labels: '{alertname="MetricasDeEstadoFalhando"}', value: 1 }
