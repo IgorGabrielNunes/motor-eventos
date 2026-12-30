@@ -133,9 +133,12 @@ export class CatalogService {
     return row;
   }
 
-  /** Entregas ja numeradas por um modo nao podem conviver com outro. Substituido na etapa de streams. */
-  protected assertDrained(_tx: Tx, _id: string): Promise<void> {
-    return Promise.resolve();
+  /** Entregas numeradas em um modo nao podem conviver com outro: haveria duas filas para o mesmo destino. */
+  private async assertDrained(tx: Tx, id: string): Promise<void> {
+    const [row] = await tx.$queryRaw<{ pending: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM deliveries WHERE destination_id = ${id}::uuid AND status IN ('WAITING', 'PENDING', 'QUEUED', 'DELIVERING', 'RETRYING'))
+          OR EXISTS (SELECT 1 FROM streams WHERE destination_id = ${id}::uuid AND in_flight_delivery_id IS NOT NULL) AS pending`;
+    if (row!.pending) throw conflict('destino-com-pendencias', 'orderingMode so muda sem entregas pendentes nem streams bloqueados');
   }
 
   async setDestinationStatus(actor: string, id: string, status: 'ACTIVE' | 'PAUSED') {

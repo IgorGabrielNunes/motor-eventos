@@ -41,6 +41,8 @@ export async function testVars(overrides: TestVars = {}): Promise<TestVars> {
     OPS_PORT: '0',
     DATABASE_URL: await createDatabase(),
     REDIS_URL: inject('redisUrl'),
+    TOPOLOGY_SYNC_MS: '100',
+    OUTBOX_POLL_MS: '20',
     JWT_PRIVATE_JWKS: jwksEnv(signingJwk()),
     JWT_ISSUER: 'http://motor.teste',
     SECRET_PEPPER: randomBytes(32).toString('hex'),

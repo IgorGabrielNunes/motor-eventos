@@ -38,6 +38,13 @@ const envSchema = z.object({
   RATE_LIMIT_PER_MINUTE: int(1, 10_000_000).default(6_000),
   RATE_LIMIT_TOKEN_PER_MINUTE: int(1, 1_000_000).default(30),
 
+  OUTBOX_BATCH_SIZE: int(1, 1_000).default(200),
+  /** Precisa superar com folga o tempo de publicar um lote. */
+  OUTBOX_LEASE_MS: int(1_000, 600_000).default(30_000),
+  OUTBOX_PUBLISH_TIMEOUT_MS: int(100, 60_000).default(10_000),
+  OUTBOX_POLL_MS: int(5, 10_000).default(100),
+  TOPOLOGY_SYNC_MS: int(50, 60_000).default(2_000),
+
   EGRESS_ALLOWED_HOSTS: csv.default([]),
   EGRESS_ALLOWED_CIDRS: csv.default([]),
   /** Somente para testes locais; recusado em producao. */
@@ -91,6 +98,7 @@ export function loadEnv(entrypoint: Entrypoint, source: NodeJS.ProcessEnv = proc
   const env = parsed.data;
   const problems = env.NODE_ENV === 'production' ? productionProblems(env) : [];
   for (const key of REQUIRED[entrypoint]) if (env[key] === undefined) problems.push(`${key}: obrigatoria em ${entrypoint}`);
+  if (env.OUTBOX_LEASE_MS <= env.OUTBOX_PUBLISH_TIMEOUT_MS) problems.push('OUTBOX_LEASE_MS: precisa ser maior que OUTBOX_PUBLISH_TIMEOUT_MS');
   if (env.RABBITMQ_URL && new URL(env.RABBITMQ_URL).username === 'guest') problems.push('RABBITMQ_URL: usuario guest nao e permitido');
   if (problems.length) throw new EnvError(`Configuracao invalida:\n${problems.map((p) => `- ${p}`).join('\n')}`);
   return env;
